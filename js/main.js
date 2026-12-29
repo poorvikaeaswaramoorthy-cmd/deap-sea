@@ -31,9 +31,30 @@ const obstacles = [
   { x: 357, y: 490, width: 246, height: 18, type: "control cable" },
 ];
 const repairStations = [
-  { x: 330, y: 438, width: 22, height: 58, type: "repair station A" },
-  { x: 608, y: 438, width: 22, height: 58, type: "repair station B" },
+  {
+    x: 330,
+    y: 438,
+    width: 22,
+    height: 58,
+    type: "oxygen repair station",
+    oxygenRepair: true,
+  },
+  {
+    x: 608,
+    y: 438,
+    width: 22,
+    height: 58,
+    type: "pressure repair station",
+  },
 ];
+const oxygenSystem = {
+  level: 78,
+  drainPerSecond: 1.2,
+  refillAmount: 28,
+  refillCooldown: 1.5,
+  cooldownRemaining: 0,
+  messageTimer: 0,
+};
 
 function getSpriteBounds(sprite) {
   if (!sprite.centered) {
@@ -222,13 +243,12 @@ function drawOxygenPanel() {
   roundedRect(88, 442, 170, 18, 9);
   context.fill();
 
-  const oxygen = 78;
-  context.fillStyle = oxygen > 35 ? "#43d8a3" : "#ff6b67";
-  roundedRect(88, 442, 170 * oxygen / 100, 18, 9);
+  context.fillStyle = oxygenSystem.level > 35 ? "#43d8a3" : "#ff6b67";
+  roundedRect(88, 442, 170 * oxygenSystem.level / 100, 18, 9);
   context.fill();
   context.fillStyle = "#dffaff";
   context.font = "bold 17px monospace";
-  context.fillText(`${oxygen}%`, 272, 457);
+  context.fillText(`${Math.ceil(oxygenSystem.level)}%`, 272, 457);
 }
 
 function drawPressurePanel() {
@@ -307,6 +327,53 @@ function drawRepairStations() {
   context.textAlign = "left";
 }
 
+function getNearbyStation() {
+  return repairStations.find((station) => {
+    const expandedStation = {
+      x: station.x + station.width / 2,
+      y: station.y + station.height / 2,
+      width: station.width + 36,
+      height: station.height + 36,
+      centered: true,
+    };
+    return rectanglesOverlap(player, expandedStation);
+  });
+}
+
+function updateOxygen(delta) {
+  oxygenSystem.cooldownRemaining = Math.max(
+    0,
+    oxygenSystem.cooldownRemaining - delta,
+  );
+  oxygenSystem.messageTimer = Math.max(0, oxygenSystem.messageTimer - delta);
+  oxygenSystem.level = Math.max(0, oxygenSystem.level - oxygenSystem.drainPerSecond * delta);
+}
+
+function interactWithRepairStation() {
+  const station = getNearbyStation();
+  if (!station || !station.oxygenRepair) {
+    return;
+  }
+
+  if (oxygenSystem.cooldownRemaining > 0) {
+    gameStatus.textContent = "Oxygen system refilling...";
+    return;
+  }
+
+  if (oxygenSystem.level >= 100) {
+    gameStatus.textContent = "Oxygen is already full";
+    return;
+  }
+
+  oxygenSystem.level = Math.min(
+    100,
+    oxygenSystem.level + oxygenSystem.refillAmount,
+  );
+  oxygenSystem.cooldownRemaining = oxygenSystem.refillCooldown;
+  oxygenSystem.messageTimer = 2;
+  gameStatus.textContent = "Oxygen supply restored";
+}
+
 function updatePlayer(delta) {
   let horizontal = 0;
   let vertical = 0;
@@ -344,19 +411,17 @@ function updatePlayer(delta) {
     player.y = previousY;
   }
 
-  const nearbyStation = repairStations.find((station) => {
-    const expandedStation = {
-      x: station.x + station.width / 2,
-      y: station.y + station.height / 2,
-      width: station.width + 36,
-      height: station.height + 36,
-      centered: true,
-    };
-    return rectanglesOverlap(player, expandedStation);
-  });
-  gameStatus.textContent = nearbyStation
-    ? `Repair station ${nearbyStation.type.slice(-1)} nearby`
-    : "Dive in progress • Systems nominal";
+  const nearbyStation = getNearbyStation();
+  if (oxygenSystem.messageTimer > 0) {
+    gameStatus.textContent = "Oxygen supply restored";
+  } else if (nearbyStation) {
+    const prompt = nearbyStation.oxygenRepair ? " • Press E to refill oxygen" : "";
+    gameStatus.textContent = `${nearbyStation.type} nearby${prompt}`;
+  } else if (oxygenSystem.level > 0) {
+    gameStatus.textContent = "Dive in progress • Systems nominal";
+  } else {
+    gameStatus.textContent = "Oxygen depleted";
+  }
 }
 
 function drawPlayer() {
@@ -406,6 +471,7 @@ function gameLoop(time) {
   const delta = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
   elapsed += delta;
+  updateOxygen(delta);
   updatePlayer(delta);
   drawScene();
   requestAnimationFrame(gameLoop);
@@ -427,6 +493,9 @@ window.addEventListener("resize", resizeCanvasForDisplay);
 window.addEventListener("keydown", (event) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.code)) {
     event.preventDefault();
+  }
+  if (event.code === "KeyE" && !event.repeat) {
+    interactWithRepairStation();
   }
   keys.add(event.code);
 });
