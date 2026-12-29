@@ -60,6 +60,7 @@ const levelOne = {
   oxygenComplete: false,
   pressureComplete: false,
   complete: false,
+  tutorialStep: 0,
 };
 const oxygenSystem = {
   level: 78,
@@ -303,6 +304,49 @@ function drawObjectiveGuide() {
   );
 }
 
+function drawTutorialCard() {
+  if (levelOne.complete) {
+    return;
+  }
+
+  const oxygenStep = levelOne.tutorialStep === 0;
+  const pressureStep = levelOne.tutorialStep === 1;
+  const title = oxygenStep
+    ? "TUTORIAL • OXYGEN"
+    : pressureStep
+      ? "TUTORIAL • PRESSURE"
+      : "TUTORIAL • COMPLETE";
+  const instruction = oxygenStep
+    ? "Move to the glowing left station. Hold E to repair oxygen."
+    : pressureStep
+      ? "Move to the glowing right station. Hold E to stabilize pressure."
+      : "Both life-support systems are restored.";
+
+  context.fillStyle = "rgba(2, 17, 27, 0.92)";
+  context.strokeStyle = "#77efff";
+  context.lineWidth = 2;
+  roundedRect(615, 58, 315, 94, 10);
+  context.fill();
+  context.stroke();
+
+  context.fillStyle = "#77efff";
+  context.font = "bold 13px system-ui";
+  context.textAlign = "left";
+  context.fillText(title, 632, 82);
+  context.fillStyle = "#dffaff";
+  context.font = "12px system-ui";
+  context.fillText(instruction, 632, 106);
+  context.fillStyle = "#87dbe9";
+  context.font = "11px system-ui";
+  context.fillText(
+    oxygenStep
+      ? "Oxygen decreases over time. Repairs restore it."
+      : "Pressure fluctuates. Repairs return it to normal.",
+    632,
+    128,
+  );
+}
+
 function drawLevelComplete() {
   if (!levelOne.complete) {
     return;
@@ -413,6 +457,11 @@ function drawRepairStations() {
   repairStations.forEach((station, index) => {
     context.fillStyle = "#142f3a";
     const locked = station.pressureRepair && !levelOne.oxygenComplete;
+    const highlighted =
+      (station.oxygenRepair && levelOne.tutorialStep === 0) ||
+      (station.pressureRepair &&
+        levelOne.oxygenComplete &&
+        levelOne.tutorialStep === 1);
     context.strokeStyle = locked
       ? "#6d7f86"
       : station.damaged
@@ -422,6 +471,15 @@ function drawRepairStations() {
     roundedRect(station.x, station.y, station.width, station.height, 5);
     context.fill();
     context.stroke();
+
+    if (highlighted) {
+      context.strokeStyle = "#77efff";
+      context.lineWidth = 3;
+      context.setLineDash([5, 4]);
+      roundedRect(station.x - 8, station.y - 8, station.width + 16, station.height + 16, 8);
+      context.stroke();
+      context.setLineDash([]);
+    }
 
     context.fillStyle = locked ? "#6d7f86" : "#43d8a3";
     context.font = "bold 10px monospace";
@@ -441,6 +499,23 @@ function drawRepairStations() {
       );
     }
   });
+  context.textAlign = "left";
+}
+
+function drawTutorialFeedback() {
+  if (oxygenSystem.messageTimer > 0) {
+    context.fillStyle = "#43d8a3";
+    context.font = "bold 14px system-ui";
+    context.textAlign = "center";
+    context.fillText("OXYGEN REPAIR COMPLETE", 480, 370);
+  }
+
+  if (pressureSystem.messageTimer > 0) {
+    context.fillStyle = "#43d8a3";
+    context.font = "bold 14px system-ui";
+    context.textAlign = "center";
+    context.fillText("PRESSURE REPAIR COMPLETE", 480, 370);
+  }
   context.textAlign = "left";
 }
 
@@ -494,11 +569,13 @@ function updateRepair(delta) {
       oxygenSystem.level = 100;
       oxygenSystem.messageTimer = 2;
       levelOne.oxygenComplete = true;
+      levelOne.tutorialStep = 1;
       gameStatus.textContent = "Oxygen system repaired";
     } else if (nearbyStation.pressureRepair) {
       pressureSystem.level = pressureSystem.stabilizeAmount;
       pressureSystem.messageTimer = 2;
       levelOne.pressureComplete = true;
+      levelOne.tutorialStep = 2;
       gameStatus.textContent = "Pressure system repaired";
     }
 
@@ -544,6 +621,18 @@ function updatePressure(delta) {
 
 function updateStatus() {
   const nearbyStation = getNearbyStation();
+
+  if (levelOne.tutorialStep === 0 && !activeRepair) {
+    gameStatus.textContent =
+      "Tutorial: move to the highlighted oxygen station, then hold E";
+  } else if (
+    levelOne.tutorialStep === 1 &&
+    !activeRepair &&
+    !levelOne.pressureComplete
+  ) {
+    gameStatus.textContent =
+      "Tutorial: move right to the highlighted pressure station, then hold E";
+  }
 
   if (levelOne.complete) {
     gameStatus.textContent = "Level 1 complete • Life support restored";
@@ -674,6 +763,8 @@ function drawScene() {
   drawSubmarineInterior();
   drawRepairStations();
   drawPlayer();
+  drawTutorialFeedback();
+  drawTutorialCard();
   drawLevelComplete();
 }
 
@@ -696,8 +787,9 @@ function startGame() {
 
   running = true;
   startButton.hidden = true;
+  levelOne.tutorialStep = 0;
   gameStatus.textContent =
-    "Step 1 • Move to the oxygen station and hold E";
+    "Tutorial: move to the glowing oxygen station and hold E";
   requestAnimationFrame(gameLoop);
 }
 
