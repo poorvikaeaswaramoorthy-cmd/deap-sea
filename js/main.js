@@ -3,6 +3,7 @@
 const canvas = document.getElementById("gameCanvas");
 const context = canvas.getContext("2d");
 const startButton = document.getElementById("startButton");
+const restartButton = document.getElementById("restartButton");
 const gameStatus = document.getElementById("gameStatus");
 const oxygenValue = document.getElementById("oxygenValue");
 const oxygenMeter = document.getElementById("oxygenMeter");
@@ -21,6 +22,7 @@ let levelUnlocked = false;
 let finalVictory = false;
 let score = 0;
 let remainingTime = 300;
+let gameLoopQueued = false;
 const keys = new Set();
 const player = {
   x: 480,
@@ -1252,6 +1254,56 @@ function updateHud() {
   timeValue.style.color = remainingTime <= 30 ? "#ff6b67" : "#dffaff";
 }
 
+function resetGameplayState() {
+  running = false;
+  elapsed = 0;
+  lastTime = performance.now();
+  currentLevel = "level1";
+  levelUnlocked = false;
+  finalVictory = false;
+  score = 0;
+  remainingTime = 300;
+  activeRepair = null;
+  keys.clear();
+
+  player.x = 480;
+  player.y = 454;
+
+  oxygenSystem.level = 78;
+  oxygenSystem.drainPerSecond = 1.2;
+  oxygenSystem.cooldownRemaining = 0;
+  oxygenSystem.messageTimer = 0;
+
+  pressureSystem.level = 24.8;
+  pressureSystem.minimum = 22;
+  pressureSystem.maximum = 28;
+  pressureSystem.cooldownRemaining = 0;
+  pressureSystem.messageTimer = 0;
+
+  levelOne.oxygenComplete = false;
+  levelOne.pressureComplete = false;
+  levelOne.complete = false;
+  levelOne.tutorialStep = 0;
+
+  levelTwo.oxygenComplete = false;
+  levelTwo.pressureComplete = false;
+  levelTwo.hullComplete = false;
+  levelTwo.complete = false;
+  levelTwo.survivalFailed = false;
+  levelTwo.criticalTimer = 0;
+  levelTwo.failureReason = "";
+
+  hazardFeedback.collisionCooldown = 0;
+  hazardFeedback.slowdownRemaining = 0;
+  hazardFeedback.warningTimer = 0;
+  hazardFeedback.repairLockout = 0;
+
+  [...repairStations, ...levelTwoRepairStations].forEach((station) => {
+    station.damaged = true;
+    station.progress = 0;
+  });
+}
+
 function gameLoop(time) {
   const delta = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
@@ -1287,6 +1339,7 @@ function gameLoop(time) {
   }
   updateHud();
   drawScene();
+  gameLoopQueued = true;
   requestAnimationFrame(gameLoop);
 }
 
@@ -1332,6 +1385,7 @@ function startGame() {
 
   running = true;
   startButton.hidden = true;
+  restartButton.hidden = false;
   remainingTime = 300;
   score = 0;
   levelUnlocked = false;
@@ -1341,10 +1395,24 @@ function startGame() {
   levelTwo.failureReason = "";
   gameStatus.textContent =
     "Tutorial: move to the glowing oxygen station and hold E";
-  requestAnimationFrame(gameLoop);
+  if (!gameLoopQueued) {
+    gameLoopQueued = true;
+    requestAnimationFrame(gameLoop);
+  }
+}
+
+function restartGame() {
+  resetGameplayState();
+  startButton.hidden = false;
+  restartButton.hidden = true;
+  gameStatus.textContent =
+    "Game restarted — press Start Dive to begin";
+  updateHud();
+  drawScene();
 }
 
 startButton.addEventListener("click", startGame);
+restartButton.addEventListener("click", restartGame);
 window.addEventListener("resize", resizeCanvasForDisplay);
 window.addEventListener("keydown", (event) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.code)) {

@@ -159,6 +159,22 @@ button:hover {
   background: #b7f6ff;
 }
 
+#restartButton {
+  left: auto;
+  right: 18px;
+  bottom: 18px;
+  transform: none;
+  padding: 8px 14px;
+  border-color: #ffb56b;
+  color: #07151d;
+  background: #ffb56b;
+  font-size: 13px;
+}
+
+#restartButton:hover {
+  background: #ffd19d;
+}
+
 button:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
