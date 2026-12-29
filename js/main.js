@@ -109,6 +109,8 @@ const levelTwo = {
   pressureComplete: false,
   hullComplete: false,
   complete: false,
+  survivalFailed: false,
+  criticalTimer: 0,
 };
 const oxygenSystem = {
   level: 78,
@@ -170,6 +172,7 @@ const hazardFeedback = {
   collisionCooldown: 0,
   slowdownRemaining: 0,
   warningTimer: 0,
+  repairLockout: 0,
 };
 
 function activeObstacles() {
@@ -571,6 +574,39 @@ function drawLevelComplete() {
   context.textAlign = "left";
 }
 
+function drawLevelFailure() {
+  if (currentLevel !== "level2" || !levelTwo.survivalFailed) {
+    return;
+  }
+
+  context.fillStyle = "rgba(18, 4, 8, 0.78)";
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  context.fillStyle = "#07151d";
+  context.strokeStyle = "#ff6b67";
+  context.lineWidth = 3;
+  roundedRect(285, 170, 390, 150, 16);
+  context.fill();
+  context.stroke();
+
+  context.textAlign = "center";
+  context.fillStyle = "#ff6b67";
+  context.font = "bold 28px system-ui";
+  context.fillText("MISSION FAILED", WIDTH / 2, 225);
+  context.fillStyle = "#dffaff";
+  context.font = "16px system-ui";
+  context.fillText(
+    oxygenSystem.level <= 0
+      ? "Oxygen supply depleted"
+      : "Pressure remained critical",
+    WIDTH / 2,
+    258,
+  );
+  context.font = "13px system-ui";
+  context.fillText("Press Enter to retry Level 2", WIDTH / 2, 284);
+  context.textAlign = "left";
+}
+
 function drawOxygenPanel() {
   drawPanel(72, 402, 250, 96, "OXYGEN SYSTEM");
   context.fillStyle = "#07151d";
@@ -795,10 +831,24 @@ function updateOxygen(delta) {
   );
   oxygenSystem.messageTimer = Math.max(0, oxygenSystem.messageTimer - delta);
   oxygenSystem.level = Math.max(0, oxygenSystem.level - oxygenSystem.drainPerSecond * delta);
+
+  if (
+    currentLevel === "level2" &&
+    oxygenSystem.level <= 0 &&
+    !levelTwo.survivalFailed
+  ) {
+    levelTwo.survivalFailed = true;
+    activeRepair = null;
+  }
 }
 
 function updateRepair(delta) {
   const nearbyStation = getNearbyStation();
+
+  if (hazardFeedback.repairLockout > 0) {
+    activeRepair = null;
+    return;
+  }
 
   if (!keys.has("KeyE") || !nearbyStation || !nearbyStation.damaged) {
     activeRepair = null;
@@ -885,6 +935,10 @@ function updateEnvironmentalHazards(delta) {
     hazardFeedback.slowdownRemaining - delta,
   );
   hazardFeedback.warningTimer = Math.max(0, hazardFeedback.warningTimer - delta);
+  hazardFeedback.repairLockout = Math.max(
+    0,
+    hazardFeedback.repairLockout - delta,
+  );
 
   const hazard = environmentalHazards.find((item) => {
     const bounds = getHazardBounds(item);
@@ -900,6 +954,12 @@ function updateEnvironmentalHazards(delta) {
     hazardFeedback.collisionCooldown = 1.2;
     hazardFeedback.slowdownRemaining = 2.25;
     hazardFeedback.warningTimer = 2;
+    hazardFeedback.repairLockout = 0.75;
+    const nearbyStation = getNearbyStation();
+    if (nearbyStation) {
+      nearbyStation.progress = Math.max(0, nearbyStation.progress - 15);
+    }
+    activeRepair = null;
     gameStatus.textContent = `${hazard.label} collision • Oxygen -12%, pressure dropped, movement slowed`;
   }
 }
@@ -942,18 +1002,40 @@ function updatePressure(delta) {
       pressureSystem.level - 0.018 * delta,
     );
   }
+
+  if (currentLevel === "level2") {
+    if (getPressureStatus() === "CRITICAL") {
+      levelTwo.criticalTimer += delta;
+      if (levelTwo.criticalTimer >= 3 && !levelTwo.survivalFailed) {
+        levelTwo.survivalFailed = true;
+        activeRepair = null;
+      }
+    } else {
+      levelTwo.criticalTimer = 0;
+    }
+  }
 }
 
 function updateStatus() {
   const nearbyStation = getNearbyStation();
 
   if (currentLevel === "level2") {
+    if (levelTwo.survivalFailed) {
+      gameStatus.textContent =
+        "Mission failed • Oxygen or pressure was neglected";
+      return;
+    }
     if (levelTwo.complete) {
       gameStatus.textContent = "Level 2 complete • Submarine secured";
       return;
     }
     if (activeRepair) {
       gameStatus.textContent = `Repairing ${activeRepair.type} • ${Math.floor(activeRepair.progress)}%`;
+      return;
+    }
+    if (hazardFeedback.repairLockout > 0) {
+      gameStatus.textContent =
+        "Hazard disrupted repair • Reposition and hold E again";
       return;
     }
     if (hazardFeedback.warningTimer > 0) {
@@ -1128,17 +1210,23 @@ function drawScene() {
   drawTutorialFeedback();
   drawTutorialCard();
   drawLevelComplete();
+  drawLevelFailure();
 }
 
 function gameLoop(time) {
   const delta = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
   elapsed += delta;
-  updateOxygen(delta);
-  updatePressure(delta);
-  updateEnvironmentalHazards(delta);
-  updatePlayer(delta);
-  updateRepair(delta);
+
+  if (!levelTwo.survivalFailed) {
+    updateOxygen(delta);
+    updatePressure(delta);
+    updateEnvironmentalHazards(delta);
+    updatePlayer(delta);
+    updateRepair(delta);
+  } else {
+    updateStatus();
+  }
   drawScene();
   requestAnimationFrame(gameLoop);
 }
@@ -1150,6 +1238,7 @@ function startLevelTwo() {
   hazardFeedback.collisionCooldown = 0;
   hazardFeedback.slowdownRemaining = 0;
   hazardFeedback.warningTimer = 0;
+  hazardFeedback.repairLockout = 0;
   oxygenSystem.level = 92;
   oxygenSystem.drainPerSecond = 1.5;
   pressureSystem.level = 24.8;
@@ -1159,6 +1248,8 @@ function startLevelTwo() {
   levelTwo.pressureComplete = false;
   levelTwo.hullComplete = false;
   levelTwo.complete = false;
+  levelTwo.survivalFailed = false;
+  levelTwo.criticalTimer = 0;
   levelTwoRepairStations.forEach((station) => {
     station.damaged = true;
     station.progress = 0;
@@ -1196,6 +1287,13 @@ window.addEventListener("keydown", (event) => {
     event.code === "Enter" &&
     currentLevel === "level1" &&
     levelOne.complete
+  ) {
+    startLevelTwo();
+  }
+  if (
+    event.code === "Enter" &&
+    currentLevel === "level2" &&
+    levelTwo.survivalFailed
   ) {
     startLevelTwo();
   }
