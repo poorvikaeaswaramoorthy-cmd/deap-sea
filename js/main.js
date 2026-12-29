@@ -119,6 +119,7 @@ const levelTwo = {
   complete: false,
   survivalFailed: false,
   criticalTimer: 0,
+  failureReason: "",
 };
 const oxygenSystem = {
   level: 78,
@@ -603,13 +604,7 @@ function drawLevelFailure() {
   context.fillText("MISSION FAILED", WIDTH / 2, 225);
   context.fillStyle = "#dffaff";
   context.font = "16px system-ui";
-  context.fillText(
-    oxygenSystem.level <= 0
-      ? "Oxygen supply depleted"
-      : "Pressure remained critical",
-    WIDTH / 2,
-    258,
-  );
+  context.fillText(levelTwo.failureReason, WIDTH / 2, 258);
   context.font = "13px system-ui";
   context.fillText("Press Enter to retry Level 2", WIDTH / 2, 284);
   context.textAlign = "left";
@@ -840,12 +835,9 @@ function updateOxygen(delta) {
   oxygenSystem.messageTimer = Math.max(0, oxygenSystem.messageTimer - delta);
   oxygenSystem.level = Math.max(0, oxygenSystem.level - oxygenSystem.drainPerSecond * delta);
 
-  if (
-    currentLevel === "level2" &&
-    oxygenSystem.level <= 0 &&
-    !levelTwo.survivalFailed
-  ) {
+  if (currentLevel === "level2" && oxygenSystem.level <= 0) {
     levelTwo.survivalFailed = true;
+    levelTwo.failureReason = "Oxygen supply depleted";
     activeRepair = null;
   }
 }
@@ -1017,8 +1009,9 @@ function updatePressure(delta) {
   if (currentLevel === "level2") {
     if (getPressureStatus() === "CRITICAL") {
       levelTwo.criticalTimer += delta;
-      if (levelTwo.criticalTimer >= 3 && !levelTwo.survivalFailed) {
+      if (levelTwo.criticalTimer >= 3) {
         levelTwo.survivalFailed = true;
+        levelTwo.failureReason = "Pressure remained critical";
         activeRepair = null;
       }
     } else {
@@ -1248,11 +1241,19 @@ function gameLoop(time) {
   const delta = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
   elapsed += delta;
-  remainingTime = Math.max(0, remainingTime - delta);
+  const missionActive =
+    !levelTwo.survivalFailed &&
+    !(currentLevel === "level2" && levelTwo.complete);
+  if (missionActive) {
+    remainingTime = Math.max(0, remainingTime - delta);
+  }
 
   if (remainingTime <= 0 && currentLevel === "level2" && !levelTwo.complete) {
-    levelTwo.survivalFailed = true;
-    activeRepair = null;
+    if (!levelTwo.survivalFailed) {
+      levelTwo.survivalFailed = true;
+      levelTwo.failureReason = "Time expired";
+      activeRepair = null;
+    }
   }
 
   if (!levelTwo.survivalFailed) {
@@ -1290,6 +1291,7 @@ function startLevelTwo() {
   levelTwo.complete = false;
   levelTwo.survivalFailed = false;
   levelTwo.criticalTimer = 0;
+  levelTwo.failureReason = "";
   levelTwoRepairStations.forEach((station) => {
     station.damaged = true;
     station.progress = 0;
@@ -1308,6 +1310,8 @@ function startGame() {
   remainingTime = 300;
   score = 0;
   levelOne.tutorialStep = 0;
+  levelTwo.survivalFailed = false;
+  levelTwo.failureReason = "";
   gameStatus.textContent =
     "Tutorial: move to the glowing oxygen station and hold E";
   requestAnimationFrame(gameLoop);
