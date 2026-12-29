@@ -38,6 +38,9 @@ const repairStations = [
     height: 58,
     type: "oxygen repair station",
     oxygenRepair: true,
+    damaged: true,
+    progress: 0,
+    duration: 4,
   },
   {
     x: 608,
@@ -46,8 +49,12 @@ const repairStations = [
     height: 58,
     type: "pressure repair station",
     pressureRepair: true,
+    damaged: true,
+    progress: 0,
+    duration: 4,
   },
 ];
+let activeRepair = null;
 const oxygenSystem = {
   level: 78,
   drainPerSecond: 1.2,
@@ -329,7 +336,7 @@ function drawSeatAndControls() {
 function drawRepairStations() {
   repairStations.forEach((station, index) => {
     context.fillStyle = "#142f3a";
-    context.strokeStyle = "#43d8a3";
+    context.strokeStyle = station.damaged ? "#f3be63" : "#43d8a3";
     context.lineWidth = 2;
     roundedRect(station.x, station.y, station.width, station.height, 5);
     context.fill();
@@ -340,6 +347,18 @@ function drawRepairStations() {
     context.textAlign = "center";
     context.fillText("R", station.x + station.width / 2, station.y + 24);
     context.fillText(String(index + 1), station.x + station.width / 2, station.y + 42);
+
+    if (station.damaged && station.progress > 0) {
+      context.fillStyle = "#07151d";
+      context.fillRect(station.x - 10, station.y - 12, 42, 7);
+      context.fillStyle = "#f3be63";
+      context.fillRect(
+        station.x - 10,
+        station.y - 12,
+        42 * (station.progress / 100),
+        7,
+      );
+    }
   });
   context.textAlign = "left";
 }
@@ -364,6 +383,36 @@ function updateOxygen(delta) {
   );
   oxygenSystem.messageTimer = Math.max(0, oxygenSystem.messageTimer - delta);
   oxygenSystem.level = Math.max(0, oxygenSystem.level - oxygenSystem.drainPerSecond * delta);
+}
+
+function updateRepair(delta) {
+  const nearbyStation = getNearbyStation();
+
+  if (!keys.has("KeyE") || !nearbyStation || !nearbyStation.damaged) {
+    activeRepair = null;
+    return;
+  }
+
+  activeRepair = nearbyStation;
+  nearbyStation.progress = Math.min(
+    100,
+    nearbyStation.progress + (delta / nearbyStation.duration) * 100,
+  );
+
+  if (nearbyStation.progress >= 100) {
+    nearbyStation.damaged = false;
+    activeRepair = null;
+
+    if (nearbyStation.oxygenRepair) {
+      oxygenSystem.level = 100;
+      oxygenSystem.messageTimer = 2;
+      gameStatus.textContent = "Oxygen system repaired";
+    } else if (nearbyStation.pressureRepair) {
+      pressureSystem.level = pressureSystem.stabilizeAmount;
+      pressureSystem.messageTimer = 2;
+      gameStatus.textContent = "Pressure system repaired";
+    }
+  }
 }
 
 function getPressureStatus() {
@@ -398,48 +447,13 @@ function updatePressure(delta) {
   );
 }
 
-function interactWithRepairStation() {
-  const station = getNearbyStation();
-  if (!station) {
-    return;
-  }
-
-  if (station.oxygenRepair) {
-    if (oxygenSystem.cooldownRemaining > 0) {
-      gameStatus.textContent = "Oxygen system refilling...";
-      return;
-    }
-
-    if (oxygenSystem.level >= 100) {
-      gameStatus.textContent = "Oxygen is already full";
-      return;
-    }
-
-    oxygenSystem.level = Math.min(
-      100,
-      oxygenSystem.level + oxygenSystem.refillAmount,
-    );
-    oxygenSystem.cooldownRemaining = oxygenSystem.refillCooldown;
-    oxygenSystem.messageTimer = 2;
-    gameStatus.textContent = "Oxygen supply restored";
-    return;
-  }
-
-  if (station.pressureRepair) {
-    if (pressureSystem.cooldownRemaining > 0) {
-      gameStatus.textContent = "Pressure stabiliser cooling down...";
-      return;
-    }
-
-    pressureSystem.level = pressureSystem.stabilizeAmount;
-    pressureSystem.cooldownRemaining = pressureSystem.cooldown;
-    pressureSystem.messageTimer = 2;
-    gameStatus.textContent = "Pressure stabilised";
-  }
-}
-
 function updateStatus() {
   const nearbyStation = getNearbyStation();
+
+  if (activeRepair) {
+    gameStatus.textContent = `Repairing ${activeRepair.type} • ${Math.floor(activeRepair.progress)}%`;
+    return;
+  }
 
   if (oxygenSystem.messageTimer > 0) {
     gameStatus.textContent = "Oxygen supply restored";
@@ -452,10 +466,11 @@ function updateStatus() {
   }
 
   if (nearbyStation) {
-    const prompt = nearbyStation.oxygenRepair
-      ? " • Press E to refill oxygen"
-      : " • Press E to stabilise pressure";
-    gameStatus.textContent = `${nearbyStation.type} nearby${prompt}`;
+    if (nearbyStation.damaged) {
+      gameStatus.textContent = `${nearbyStation.type} damaged • Hold E to repair`;
+    } else {
+      gameStatus.textContent = `${nearbyStation.type} restored`;
+    }
     return;
   }
 
@@ -561,6 +576,7 @@ function gameLoop(time) {
   updateOxygen(delta);
   updatePressure(delta);
   updatePlayer(delta);
+  updateRepair(delta);
   drawScene();
   requestAnimationFrame(gameLoop);
 }
@@ -583,7 +599,10 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
   }
   if (event.code === "KeyE" && !event.repeat) {
-    interactWithRepairStation();
+    const station = getNearbyStation();
+    if (station && station.damaged) {
+      activeRepair = station;
+    }
   }
   keys.add(event.code);
 });
