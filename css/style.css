@@ -17,11 +17,13 @@ body {
   background:
     radial-gradient(circle at 50% 20%, rgba(20, 116, 135, 0.28), transparent 45%),
     #020817;
+  background-attachment: fixed;
 }
 
 .game-shell {
   width: min(96vw, 1000px);
   padding: 24px;
+  animation: reveal 700ms ease-out both;
 }
 
 .game-header {
@@ -48,6 +50,15 @@ body {
   border-radius: 12px;
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55), 0 0 24px rgba(29, 155, 176, 0.22);
   background: #02101d;
+  isolation: isolate;
+  transition: box-shadow 300ms ease, border-color 300ms ease;
+}
+
+.canvas-wrap:hover {
+  border-color: #43d8a3;
+  box-shadow:
+    0 18px 60px rgba(0, 0, 0, 0.55),
+    0 0 32px rgba(67, 216, 163, 0.16);
 }
 
 canvas {
@@ -56,6 +67,7 @@ canvas {
   height: auto;
   aspect-ratio: 16 / 9;
   background: #03111f;
+  image-rendering: auto;
 }
 
 .hud {
@@ -80,6 +92,8 @@ canvas {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  backdrop-filter: blur(8px);
+  animation: hud-in 500ms ease-out both;
 }
 
 .hud-item span,
@@ -123,6 +137,7 @@ canvas {
   pointer-events: none;
   font-weight: 700;
   text-shadow: 0 2px 4px #000;
+  transition: color 180ms ease;
 }
 
 @media (max-width: 680px) {
@@ -153,10 +168,13 @@ button {
   font: inherit;
   font-weight: 800;
   box-shadow: 0 0 18px rgba(119, 239, 255, 0.45);
+  transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
 }
 
 button:hover {
   background: #b7f6ff;
+  box-shadow: 0 0 24px rgba(119, 239, 255, 0.65);
+  transform: translateX(-50%) translateY(-2px);
 }
 
 #restartButton {
@@ -173,9 +191,59 @@ button:hover {
 
 #restartButton:hover {
   background: #ffd19d;
+  transform: translateY(-2px);
+}
+
+.audio-toggle {
+  left: 18px;
+  right: auto;
+  bottom: 18px;
+  transform: none;
+  z-index: 3;
+  padding: 8px 14px;
+  border-color: #43d8a3;
+  color: #07151d;
+  background: #43d8a3;
+  font-size: 13px;
+}
+
+.audio-toggle:hover {
+  transform: translateY(-2px);
+  background: #7ee5c2;
 }
 
 button:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }

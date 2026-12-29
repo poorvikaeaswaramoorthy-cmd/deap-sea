@@ -4,6 +4,7 @@ const canvas = document.getElementById("gameCanvas");
 const context = canvas.getContext("2d");
 const startButton = document.getElementById("startButton");
 const restartButton = document.getElementById("restartButton");
+const audioButton = document.getElementById("audioButton");
 const gameStatus = document.getElementById("gameStatus");
 const oxygenValue = document.getElementById("oxygenValue");
 const oxygenMeter = document.getElementById("oxygenMeter");
@@ -23,6 +24,10 @@ let finalVictory = false;
 let score = 0;
 let remainingTime = 300;
 let gameLoopQueued = false;
+let hudUpdateAccumulator = 0;
+let ambientAudio = null;
+let audioEnabled = false;
+const hudCache = new Map();
 const keys = new Set();
 const player = {
   x: 480,
@@ -187,6 +192,104 @@ const hazardFeedback = {
   warningTimer: 0,
   repairLockout: 0,
 };
+const repairFeedback = {
+  particles: [],
+  pulseTimer: 0,
+  lastMilestone: 0,
+};
+
+function createUnderwaterAudio() {
+  if (ambientAudio) {
+    return ambientAudio;
+  }
+
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContext) {
+    return null;
+  }
+
+  const audioContext = new AudioContext();
+  const master = audioContext.createGain();
+  master.gain.value = 0.12;
+  master.connect(audioContext.destination);
+
+  const filter = audioContext.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = 420;
+  filter.Q.value = 0.7;
+  filter.connect(master);
+
+  [55, 82.4].forEach((frequency, index) => {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+    gain.gain.value = index === 0 ? 0.16 : 0.08;
+    oscillator.connect(gain);
+    gain.connect(filter);
+    oscillator.start();
+  });
+
+  const noiseBuffer = audioContext.createBuffer(
+    1,
+    audioContext.sampleRate * 2,
+    audioContext.sampleRate,
+  );
+  const noiseData = noiseBuffer.getChannelData(0);
+  for (let index = 0; index < noiseData.length; index += 1) {
+    noiseData[index] = (Math.random() * 2 - 1) * 0.035;
+  }
+  const noise = audioContext.createBufferSource();
+  const noiseGain = audioContext.createGain();
+  noise.buffer = noiseBuffer;
+  noise.loop = true;
+  noiseGain.gain.value = 0.34;
+  noise.connect(noiseGain);
+  noiseGain.connect(filter);
+  noise.start();
+
+  ambientAudio = { audioContext, master, filter };
+  return ambientAudio;
+}
+
+function playTone(frequency, duration, volume = 0.08, type = "sine") {
+  if (!audioEnabled || !ambientAudio) {
+    return;
+  }
+
+  const { audioContext, master } = ambientAudio;
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+  const now = audioContext.currentTime;
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, now);
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  oscillator.connect(gain);
+  gain.connect(master);
+  oscillator.start(now);
+  oscillator.stop(now + duration);
+}
+
+async function toggleAudio() {
+  const audio = createUnderwaterAudio();
+  if (!audio) {
+    audioButton.textContent = "Sound Unavailable";
+    return;
+  }
+
+  audioEnabled = !audioEnabled;
+  if (audioEnabled) {
+    await audio.audioContext.resume();
+  } else {
+    await audio.audioContext.suspend();
+  }
+  audioButton.textContent = audioEnabled ? "Sound On" : "Sound Off";
+  audioButton.setAttribute(
+    "aria-label",
+    audioEnabled ? "Disable underwater audio" : "Enable underwater audio",
+  );
+}
 
 function activeObstacles() {
   return currentLevel === "level1" ? obstacles : levelTwoObstacles;
@@ -217,6 +320,87 @@ function getHazardBounds(hazard) {
     height: hazard.height,
     centered: false,
   };
+}
+
+function getHazardPolygon(hazard) {
+  const bounds = getHazardBounds(hazard);
+  if (hazard.pattern === "sweep") {
+    return [
+      { x: bounds.x, y: bounds.y },
+      { x: bounds.x + bounds.width, y: bounds.y },
+      { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height },
+    ];
+  }
+  if (hazard.pattern === "vertical") {
+    const centerX = bounds.x + bounds.width / 2;
+    const centerY = bounds.y + bounds.height / 2;
+    return [
+      { x: centerX, y: bounds.y },
+      { x: bounds.x + bounds.width, y: centerY },
+      { x: centerX, y: bounds.y + bounds.height },
+      { x: bounds.x, y: centerY },
+    ];
+  }
+  return null;
+}
+
+function projectPolygon(polygon, axis) {
+  const values = polygon.map(
+    (point) => point.x * axis.x + point.y * axis.y,
+  );
+  return { min: Math.min(...values), max: Math.max(...values) };
+}
+
+function polygonsOverlap(first, second) {
+  const axes = [];
+  [first, second].forEach((polygon) => {
+    for (let index = 0; index < polygon.length; index += 1) {
+      const next = (index + 1) % polygon.length;
+      const edge = {
+        x: polygon[next].x - polygon[index].x,
+        y: polygon[next].y - polygon[index].y,
+      };
+      axes.push({ x: -edge.y, y: edge.x });
+    }
+  });
+
+  return axes.every((axis) => {
+    const length = Math.hypot(axis.x, axis.y);
+    const normalized = { x: axis.x / length, y: axis.y / length };
+    const a = projectPolygon(first, normalized);
+    const b = projectPolygon(second, normalized);
+    return a.min <= b.max && b.min <= a.max;
+  });
+}
+
+function hazardCollidesWithPlayer(hazard) {
+  const bounds = getHazardBounds(hazard);
+  const playerBoundsForCollision = getSpriteBounds(player);
+  const playerPolygon = [
+    { x: playerBoundsForCollision.left, y: playerBoundsForCollision.top },
+    { x: playerBoundsForCollision.right, y: playerBoundsForCollision.top },
+    { x: playerBoundsForCollision.right, y: playerBoundsForCollision.bottom },
+    { x: playerBoundsForCollision.left, y: playerBoundsForCollision.bottom },
+  ];
+
+  if (hazard.pattern === "sweep" || hazard.pattern === "vertical") {
+    return polygonsOverlap(getHazardPolygon(hazard), playerPolygon);
+  }
+
+  const center = {
+    x: bounds.x + bounds.width / 2,
+    y: bounds.y + bounds.height / 2,
+  };
+  const radius = Math.min(bounds.width, bounds.height) / 2;
+  const nearestX = Math.max(
+    playerBoundsForCollision.left,
+    Math.min(center.x, playerBoundsForCollision.right),
+  );
+  const nearestY = Math.max(
+    playerBoundsForCollision.top,
+    Math.min(center.y, playerBoundsForCollision.bottom),
+  );
+  return Math.hypot(center.x - nearestX, center.y - nearestY) < radius;
 }
 
 function getSpriteBounds(sprite) {
@@ -835,6 +1019,53 @@ function getNearbyStation() {
   });
 }
 
+function updateRepairFeedback(delta) {
+  repairFeedback.pulseTimer = Math.max(
+    0,
+    repairFeedback.pulseTimer - delta,
+  );
+  repairFeedback.particles = repairFeedback.particles
+    .map((particle) => ({
+      ...particle,
+      x: particle.x + particle.vx * delta,
+      y: particle.y + particle.vy * delta,
+      vy: particle.vy + 30 * delta,
+      life: particle.life - delta,
+    }))
+    .filter((particle) => particle.life > 0)
+    .slice(-80);
+}
+
+function drawRepairFeedback() {
+  repairFeedback.particles.forEach((particle) => {
+    context.save();
+    context.globalAlpha = particle.life / particle.maxLife;
+    context.fillStyle = "#77efff";
+    context.beginPath();
+    context.arc(particle.x, particle.y, 2.5, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  });
+
+  if (activeRepair && repairFeedback.pulseTimer > 0) {
+    context.save();
+    context.globalAlpha = repairFeedback.pulseTimer / 0.18;
+    context.strokeStyle = "#77efff";
+    context.lineWidth = 3;
+    context.shadowColor = "#77efff";
+    context.shadowBlur = 14;
+    roundedRect(
+      activeRepair.x - 10,
+      activeRepair.y - 10,
+      activeRepair.width + 20,
+      activeRepair.height + 20,
+      9,
+    );
+    context.stroke();
+    context.restore();
+  }
+}
+
 function updateOxygen(delta) {
   oxygenSystem.cooldownRemaining = Math.max(
     0,
@@ -874,14 +1105,37 @@ function updateRepair(delta) {
   }
 
   activeRepair = nearbyStation;
+  const previousProgress = nearbyStation.progress;
   nearbyStation.progress = Math.min(
     100,
     nearbyStation.progress + (delta / nearbyStation.duration) * 100,
   );
 
+  const milestone = Math.floor(nearbyStation.progress / 25);
+  if (milestone > repairFeedback.lastMilestone) {
+    repairFeedback.lastMilestone = milestone;
+    repairFeedback.pulseTimer = 0.18;
+    playTone(260 + milestone * 55, 0.12, 0.045);
+  }
+
+  if (nearbyStation.progress > previousProgress) {
+    repairFeedback.particles.push({
+      x: nearbyStation.x + nearbyStation.width / 2,
+      y: nearbyStation.y + 10,
+      vx: (Math.random() - 0.5) * 24,
+      vy: -18 - Math.random() * 18,
+      life: 0.5,
+      maxLife: 0.5,
+    });
+  }
+
   if (nearbyStation.progress >= 100) {
     nearbyStation.damaged = false;
     activeRepair = null;
+    repairFeedback.pulseTimer = 0.35;
+    repairFeedback.lastMilestone = 0;
+    playTone(520, 0.22, 0.09);
+    playTone(780, 0.25, 0.06);
 
     if (nearbyStation.oxygenRepair) {
       oxygenSystem.level = 100;
@@ -956,8 +1210,7 @@ function updateEnvironmentalHazards(delta) {
   );
 
   const hazard = environmentalHazards.find((item) => {
-    const bounds = getHazardBounds(item);
-    return rectanglesOverlap(player, bounds);
+    return hazardCollidesWithPlayer(item);
   });
 
   if (hazard && hazardFeedback.collisionCooldown <= 0) {
@@ -975,6 +1228,8 @@ function updateEnvironmentalHazards(delta) {
       nearbyStation.progress = Math.max(0, nearbyStation.progress - 15);
     }
     activeRepair = null;
+    repairFeedback.lastMilestone = 0;
+    playTone(95, 0.42, 0.12, "sawtooth");
     gameStatus.textContent = `${hazard.label} collision • Oxygen -12%, pressure dropped, movement slowed`;
   }
 }
@@ -1229,13 +1484,21 @@ function drawScene() {
   drawRepairStations();
   drawPlayer();
   drawTutorialFeedback();
+  drawRepairFeedback();
   drawTutorialCard();
   drawLevelComplete();
   drawLevelFailure();
 }
 
 function updateHud() {
-  oxygenValue.textContent = `${Math.ceil(oxygenSystem.level)}%`;
+  const setHudText = (element, value) => {
+    if (hudCache.get(element) !== value) {
+      element.textContent = value;
+      hudCache.set(element, value);
+    }
+  };
+
+  setHudText(oxygenValue, `${Math.ceil(oxygenSystem.level)}%`);
   oxygenMeter.style.width = `${oxygenSystem.level}%`;
   oxygenMeter.style.background =
     oxygenSystem.level > 35
@@ -1243,14 +1506,16 @@ function updateHud() {
       : oxygenSystem.level > 15
         ? "#f3be63"
         : "#ff6b67";
-  pressureValue.textContent = `${pressureSystem.level.toFixed(1)} ATM`;
-  scoreValue.textContent = score.toLocaleString();
-  levelValue.textContent = currentLevel === "level1" ? "1" : "2";
+  setHudText(pressureValue, `${pressureSystem.level.toFixed(1)} ATM`);
+  setHudText(scoreValue, score.toLocaleString());
+  setHudText(levelValue, currentLevel === "level1" ? "1" : "2");
 
   const minutes = Math.floor(Math.max(0, remainingTime) / 60);
   const seconds = Math.floor(Math.max(0, remainingTime) % 60);
-  timeValue.textContent =
-    `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  setHudText(
+    timeValue,
+    `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`,
+  );
   timeValue.style.color = remainingTime <= 30 ? "#ff6b67" : "#dffaff";
 }
 
@@ -1297,6 +1562,10 @@ function resetGameplayState() {
   hazardFeedback.slowdownRemaining = 0;
   hazardFeedback.warningTimer = 0;
   hazardFeedback.repairLockout = 0;
+  repairFeedback.particles.length = 0;
+  repairFeedback.pulseTimer = 0;
+  repairFeedback.lastMilestone = 0;
+  hudCache.clear();
 
   [...repairStations, ...levelTwoRepairStations].forEach((station) => {
     station.damaged = true;
@@ -1308,6 +1577,7 @@ function gameLoop(time) {
   const delta = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
   elapsed += delta;
+  hudUpdateAccumulator += delta;
   const missionActive =
     !levelTwo.survivalFailed &&
     !(currentLevel === "level2" && levelTwo.complete);
@@ -1334,10 +1604,15 @@ function gameLoop(time) {
     updateEnvironmentalHazards(delta);
     updatePlayer(delta);
     updateRepair(delta);
+    updateRepairFeedback(delta);
   } else {
+    updateRepairFeedback(delta);
     updateStatus();
   }
-  updateHud();
+  if (hudUpdateAccumulator >= 0.1) {
+    hudUpdateAccumulator = 0;
+    updateHud();
+  }
   drawScene();
   gameLoopQueued = true;
   requestAnimationFrame(gameLoop);
@@ -1388,6 +1663,7 @@ function startGame() {
   restartButton.hidden = false;
   remainingTime = 300;
   score = 0;
+  playTone(440, 0.18, 0.06);
   levelUnlocked = false;
   finalVictory = false;
   levelOne.tutorialStep = 0;
@@ -1413,6 +1689,7 @@ function restartGame() {
 
 startButton.addEventListener("click", startGame);
 restartButton.addEventListener("click", restartGame);
+audioButton.addEventListener("click", toggleAudio);
 window.addEventListener("resize", resizeCanvasForDisplay);
 window.addEventListener("keydown", (event) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.code)) {
