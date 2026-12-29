@@ -4,6 +4,12 @@ const canvas = document.getElementById("gameCanvas");
 const context = canvas.getContext("2d");
 const startButton = document.getElementById("startButton");
 const gameStatus = document.getElementById("gameStatus");
+const oxygenValue = document.getElementById("oxygenValue");
+const oxygenMeter = document.getElementById("oxygenMeter");
+const pressureValue = document.getElementById("pressureValue");
+const scoreValue = document.getElementById("scoreValue");
+const timeValue = document.getElementById("timeValue");
+const levelValue = document.getElementById("levelValue");
 
 const WIDTH = 960;
 const HEIGHT = 540;
@@ -11,6 +17,8 @@ let running = false;
 let elapsed = 0;
 let lastTime = performance.now();
 let currentLevel = "level1";
+let score = 0;
+let remainingTime = 300;
 const keys = new Set();
 const player = {
   x: 480,
@@ -878,6 +886,7 @@ function updateRepair(delta) {
     if (nearbyStation.oxygenRepair) {
       oxygenSystem.level = 100;
       oxygenSystem.messageTimer = 2;
+      score += currentLevel === "level2" ? 500 : 250;
       if (currentLevel === "level1") {
         levelOne.oxygenComplete = true;
         levelOne.tutorialStep = 1;
@@ -888,6 +897,7 @@ function updateRepair(delta) {
     } else if (nearbyStation.pressureRepair) {
       pressureSystem.level = pressureSystem.stabilizeAmount;
       pressureSystem.messageTimer = 2;
+      score += currentLevel === "level2" ? 500 : 250;
       if (currentLevel === "level1") {
         levelOne.pressureComplete = true;
         levelOne.tutorialStep = 2;
@@ -899,6 +909,7 @@ function updateRepair(delta) {
       oxygenSystem.level = Math.min(100, oxygenSystem.level + 15);
       pressureSystem.level = pressureSystem.stabilizeAmount;
       levelTwo.hullComplete = true;
+      score += 500;
       gameStatus.textContent = "Hull integrity repaired";
     }
 
@@ -1213,10 +1224,36 @@ function drawScene() {
   drawLevelFailure();
 }
 
+function updateHud() {
+  oxygenValue.textContent = `${Math.ceil(oxygenSystem.level)}%`;
+  oxygenMeter.style.width = `${oxygenSystem.level}%`;
+  oxygenMeter.style.background =
+    oxygenSystem.level > 35
+      ? "#43d8a3"
+      : oxygenSystem.level > 15
+        ? "#f3be63"
+        : "#ff6b67";
+  pressureValue.textContent = `${pressureSystem.level.toFixed(1)} ATM`;
+  scoreValue.textContent = score.toLocaleString();
+  levelValue.textContent = currentLevel === "level1" ? "1" : "2";
+
+  const minutes = Math.floor(Math.max(0, remainingTime) / 60);
+  const seconds = Math.floor(Math.max(0, remainingTime) % 60);
+  timeValue.textContent =
+    `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  timeValue.style.color = remainingTime <= 30 ? "#ff6b67" : "#dffaff";
+}
+
 function gameLoop(time) {
   const delta = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
   elapsed += delta;
+  remainingTime = Math.max(0, remainingTime - delta);
+
+  if (remainingTime <= 0 && currentLevel === "level2" && !levelTwo.complete) {
+    levelTwo.survivalFailed = true;
+    activeRepair = null;
+  }
 
   if (!levelTwo.survivalFailed) {
     updateOxygen(delta);
@@ -1227,12 +1264,15 @@ function gameLoop(time) {
   } else {
     updateStatus();
   }
+  updateHud();
   drawScene();
   requestAnimationFrame(gameLoop);
 }
 
 function startLevelTwo() {
   currentLevel = "level2";
+  remainingTime = 300;
+  score += 1000;
   player.x = 480;
   player.y = 454;
   hazardFeedback.collisionCooldown = 0;
@@ -1265,6 +1305,8 @@ function startGame() {
 
   running = true;
   startButton.hidden = true;
+  remainingTime = 300;
+  score = 0;
   levelOne.tutorialStep = 0;
   gameStatus.textContent =
     "Tutorial: move to the glowing oxygen station and hold E";
@@ -1305,4 +1347,5 @@ window.addEventListener("keyup", (event) => {
 window.addEventListener("blur", () => keys.clear());
 
 resizeCanvasForDisplay();
+updateHud();
 drawScene();

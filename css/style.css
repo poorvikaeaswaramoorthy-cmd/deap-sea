@@ -58,12 +58,85 @@ canvas {
   background: #03111f;
 }
 
+.hud {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: grid;
+  grid-template-columns: 1.4fr repeat(4, 1fr);
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hud-item {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(119, 239, 255, 0.45);
+  border-radius: 8px;
+  background: rgba(2, 17, 27, 0.88);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.hud-item span,
+.hud-item strong {
+  display: block;
+}
+
+.hud-item span {
+  color: #87dbe9;
+}
+
+.hud-item strong {
+  margin-top: 2px;
+  color: #dffaff;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-meter {
+  height: 5px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #07151d;
+}
+
+.hud-meter i {
+  display: block;
+  width: 78%;
+  height: 100%;
+  border-radius: inherit;
+  background: #43d8a3;
+  transition: width 120ms linear, background 120ms linear;
+}
+
 .game-status {
   position: absolute;
-  inset: 18px 18px auto;
+  top: 76px;
+  left: 18px;
+  right: 18px;
   pointer-events: none;
   font-weight: 700;
   text-shadow: 0 2px 4px #000;
+}
+
+@media (max-width: 680px) {
+  .hud {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .hud-item {
+    padding: 6px 8px;
+  }
+
+  .hud-item strong {
+    font-size: 13px;
+  }
 }
 
 button {
