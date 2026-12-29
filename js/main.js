@@ -24,6 +24,8 @@ let finalVictory = false;
 let score = 0;
 let remainingTime = 300;
 let gameLoopQueued = false;
+let levelTwoTransitionAwarded = false;
+let animationFrameId = null;
 let hudUpdateAccumulator = 0;
 let ambientAudio = null;
 let audioEnabled = false;
@@ -32,8 +34,8 @@ const keys = new Set();
 const player = {
   x: 480,
   y: 454,
-  width: 34,
-  height: 54,
+  width: 44,
+  height: 66,
   speed: 145,
   centered: true,
 };
@@ -120,6 +122,8 @@ const levelOne = {
   pressureComplete: false,
   complete: false,
   tutorialStep: 0,
+  survivalFailed: false,
+  failureReason: "",
 };
 const levelTwo = {
   oxygenComplete: false,
@@ -731,6 +735,9 @@ function drawLevelComplete() {
   if (currentLevel === "level2" && !levelTwo.complete) {
     return;
   }
+  if (levelTwo.survivalFailed) {
+    return;
+  }
 
   context.fillStyle = "rgba(1, 10, 18, 0.76)";
   context.fillRect(0, 0, WIDTH, HEIGHT);
@@ -776,7 +783,11 @@ function drawLevelComplete() {
 }
 
 function drawLevelFailure() {
-  if (currentLevel !== "level2" || !levelTwo.survivalFailed) {
+  const failed =
+    currentLevel === "level1"
+      ? levelOne.survivalFailed
+      : levelTwo.survivalFailed;
+  if (!failed) {
     return;
   }
 
@@ -796,9 +807,19 @@ function drawLevelFailure() {
   context.fillText("MISSION FAILED", WIDTH / 2, 225);
   context.fillStyle = "#dffaff";
   context.font = "16px system-ui";
-  context.fillText(levelTwo.failureReason, WIDTH / 2, 258);
+  context.fillText(
+    currentLevel === "level1"
+      ? levelOne.failureReason
+      : levelTwo.failureReason,
+    WIDTH / 2,
+    258,
+  );
   context.font = "13px system-ui";
-  context.fillText("Press Enter to retry Level 2", WIDTH / 2, 284);
+  context.fillText(
+    `Press Enter to retry Level ${currentLevel === "level1" ? "1" : "2"}`,
+    WIDTH / 2,
+    284,
+  );
   context.textAlign = "left";
 }
 
@@ -1074,9 +1095,14 @@ function updateOxygen(delta) {
   oxygenSystem.messageTimer = Math.max(0, oxygenSystem.messageTimer - delta);
   oxygenSystem.level = Math.max(0, oxygenSystem.level - oxygenSystem.drainPerSecond * delta);
 
-  if (currentLevel === "level2" && oxygenSystem.level <= 0) {
-    levelTwo.survivalFailed = true;
-    levelTwo.failureReason = "Oxygen supply depleted";
+  if (oxygenSystem.level <= 0) {
+    if (currentLevel === "level1") {
+      levelOne.survivalFailed = true;
+      levelOne.failureReason = "Oxygen supply depleted";
+    } else {
+      levelTwo.survivalFailed = true;
+      levelTwo.failureReason = "Oxygen supply depleted";
+    }
     activeRepair = null;
   }
 }
@@ -1273,12 +1299,17 @@ function updatePressure(delta) {
     );
   }
 
-  if (currentLevel === "level2") {
+  if (currentLevel === "level1" || currentLevel === "level2") {
     if (getPressureStatus() === "CRITICAL") {
       levelTwo.criticalTimer += delta;
       if (levelTwo.criticalTimer >= 3) {
-        levelTwo.survivalFailed = true;
-        levelTwo.failureReason = "Pressure remained critical";
+        if (currentLevel === "level1") {
+          levelOne.survivalFailed = true;
+          levelOne.failureReason = "Pressure remained critical";
+        } else {
+          levelTwo.survivalFailed = true;
+          levelTwo.failureReason = "Pressure remained critical";
+        }
         activeRepair = null;
       }
     } else {
@@ -1289,6 +1320,11 @@ function updatePressure(delta) {
 
 function updateStatus() {
   const nearbyStation = getNearbyStation();
+
+  if (currentLevel === "level1" && levelOne.survivalFailed) {
+    gameStatus.textContent = `Mission failed • ${levelOne.failureReason}`;
+    return;
+  }
 
   if (currentLevel === "level2") {
     if (levelTwo.complete && finalVictory) {
@@ -1520,11 +1556,17 @@ function updateHud() {
 }
 
 function resetGameplayState() {
+  if (animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId);
+  }
+  animationFrameId = null;
+  gameLoopQueued = false;
   running = false;
   elapsed = 0;
   lastTime = performance.now();
   currentLevel = "level1";
   levelUnlocked = false;
+  levelTwoTransitionAwarded = false;
   finalVictory = false;
   score = 0;
   remainingTime = 300;
@@ -1549,6 +1591,8 @@ function resetGameplayState() {
   levelOne.pressureComplete = false;
   levelOne.complete = false;
   levelOne.tutorialStep = 0;
+  levelOne.survivalFailed = false;
+  levelOne.failureReason = "";
 
   levelTwo.oxygenComplete = false;
   levelTwo.pressureComplete = false;
@@ -1574,34 +1618,60 @@ function resetGameplayState() {
 }
 
 function gameLoop(time) {
+  if (!running) {
+    gameLoopQueued = false;
+    animationFrameId = null;
+    return;
+  }
+
   const delta = Math.min((time - lastTime) / 1000, 0.05);
+  const realDelta = Math.max(0, (time - lastTime) / 1000);
   lastTime = time;
   elapsed += delta;
   hudUpdateAccumulator += delta;
+  const missionFailed =
+    currentLevel === "level1"
+      ? levelOne.survivalFailed
+      : levelTwo.survivalFailed;
   const missionActive =
-    !levelTwo.survivalFailed &&
-    !(currentLevel === "level2" && levelTwo.complete);
+    !missionFailed &&
+    !(currentLevel === "level1"
+      ? levelOne.complete
+      : levelTwo.complete);
   if (missionActive) {
-    remainingTime = Math.max(0, remainingTime - delta);
+    remainingTime = Math.max(0, remainingTime - realDelta);
   }
 
-  if (
-    remainingTime <= 0 &&
-    currentLevel === "level2" &&
-    !levelTwo.complete &&
-    !levelTwo.survivalFailed
-  ) {
-    if (!levelTwo.survivalFailed) {
+  if (remainingTime <= 0 && missionActive) {
+    if (currentLevel === "level1") {
+      levelOne.survivalFailed = true;
+      levelOne.failureReason = "Time expired";
+    } else {
       levelTwo.survivalFailed = true;
       levelTwo.failureReason = "Time expired";
-      activeRepair = null;
     }
+    activeRepair = null;
   }
 
-  if (!levelTwo.survivalFailed) {
+  const levelTwoTerminal =
+    currentLevel === "level2" &&
+    (levelTwo.complete || levelTwo.survivalFailed);
+
+  const levelOneTerminal =
+    currentLevel === "level1" &&
+    (levelOne.complete || levelOne.survivalFailed);
+  const missionTerminal = levelOneTerminal || levelTwoTerminal;
+
+  if (!missionTerminal) {
     updateOxygen(delta);
+  }
+  if (!missionTerminal) {
     updatePressure(delta);
+  }
+  if (!missionTerminal) {
     updateEnvironmentalHazards(delta);
+  }
+  if (!missionTerminal) {
     updatePlayer(delta);
     updateRepair(delta);
     updateRepairFeedback(delta);
@@ -1615,7 +1685,7 @@ function gameLoop(time) {
   }
   drawScene();
   gameLoopQueued = true;
-  requestAnimationFrame(gameLoop);
+  animationFrameId = requestAnimationFrame(gameLoop);
 }
 
 function startLevelTwo() {
@@ -1624,14 +1694,27 @@ function startLevelTwo() {
   }
 
   currentLevel = "level2";
+  elapsed = 0;
+  lastTime = performance.now();
   remainingTime = 300;
-  score += 1000;
+  if (!levelTwoTransitionAwarded) {
+    levelTwoTransitionAwarded = true;
+    score += 1000;
+  }
   player.x = 480;
   player.y = 454;
   hazardFeedback.collisionCooldown = 0;
   hazardFeedback.slowdownRemaining = 0;
   hazardFeedback.warningTimer = 0;
   hazardFeedback.repairLockout = 0;
+  repairFeedback.particles.length = 0;
+  repairFeedback.pulseTimer = 0;
+  repairFeedback.lastMilestone = 0;
+  hudUpdateAccumulator = 0;
+  oxygenSystem.cooldownRemaining = 0;
+  oxygenSystem.messageTimer = 0;
+  pressureSystem.cooldownRemaining = 0;
+  pressureSystem.messageTimer = 0;
   oxygenSystem.level = 92;
   oxygenSystem.drainPerSecond = 1.5;
   pressureSystem.level = 24.8;
@@ -1659,12 +1742,14 @@ function startGame() {
   }
 
   running = true;
+  lastTime = performance.now();
   startButton.hidden = true;
   restartButton.hidden = false;
   remainingTime = 300;
   score = 0;
   playTone(440, 0.18, 0.06);
   levelUnlocked = false;
+  levelTwoTransitionAwarded = false;
   finalVictory = false;
   levelOne.tutorialStep = 0;
   levelTwo.survivalFailed = false;
@@ -1673,7 +1758,7 @@ function startGame() {
     "Tutorial: move to the glowing oxygen station and hold E";
   if (!gameLoopQueued) {
     gameLoopQueued = true;
-    requestAnimationFrame(gameLoop);
+    animationFrameId = requestAnimationFrame(gameLoop);
   }
 }
 
@@ -1683,6 +1768,7 @@ function restartGame() {
   restartButton.hidden = true;
   gameStatus.textContent =
     "Game restarted — press Start Dive to begin";
+  levelValue.textContent = "1";
   updateHud();
   drawScene();
 }
@@ -1708,6 +1794,14 @@ window.addEventListener("keydown", (event) => {
     levelUnlocked
   ) {
     startLevelTwo();
+  }
+  if (
+    event.code === "Enter" &&
+    currentLevel === "level1" &&
+    levelOne.survivalFailed
+  ) {
+    restartGame();
+    startGame();
   }
   if (
     event.code === "Enter" &&
