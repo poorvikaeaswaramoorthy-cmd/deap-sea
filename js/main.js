@@ -130,14 +130,47 @@ const pressureSystem = {
 };
 const environmentalHazards = [
   {
-    baseX: 455,
-    y: 402,
-    width: 50,
-    height: 18,
-    amplitude: 95,
+    centerX: 455,
+    centerY: 420,
+    width: 58,
+    height: 28,
+    amplitudeX: 95,
+    amplitudeY: 0,
     speed: 1.15,
+    phase: 0,
+    pattern: "sweep",
+    label: "moving vent",
+  },
+  {
+    centerX: 210,
+    centerY: 454,
+    width: 34,
+    height: 34,
+    amplitudeX: 0,
+    amplitudeY: 42,
+    speed: 1.65,
+    phase: 1.2,
+    pattern: "vertical",
+    label: "drifting mine",
+  },
+  {
+    centerX: 735,
+    centerY: 454,
+    width: 42,
+    height: 42,
+    amplitudeX: 48,
+    amplitudeY: 28,
+    speed: 0.82,
+    phase: 2.4,
+    pattern: "orbit",
+    label: "turbine debris",
   },
 ];
+const hazardFeedback = {
+  collisionCooldown: 0,
+  slowdownRemaining: 0,
+  warningTimer: 0,
+};
 
 function activeObstacles() {
   return currentLevel === "level1" ? obstacles : levelTwoObstacles;
@@ -148,9 +181,22 @@ function activeRepairStations() {
 }
 
 function getHazardBounds(hazard) {
+  let x = hazard.centerX;
+  let y = hazard.centerY;
+  const time = elapsed * hazard.speed + hazard.phase;
+
+  if (hazard.pattern === "sweep") {
+    x += Math.sin(time) * hazard.amplitudeX;
+  } else if (hazard.pattern === "vertical") {
+    y += Math.sin(time) * hazard.amplitudeY;
+  } else if (hazard.pattern === "orbit") {
+    x += Math.cos(time) * hazard.amplitudeX;
+    y += Math.sin(time) * hazard.amplitudeY;
+  }
+
   return {
-    x: hazard.baseX + Math.sin(elapsed * hazard.speed) * hazard.amplitude,
-    y: hazard.y,
+    x: x - hazard.width / 2,
+    y: y - hazard.height / 2,
     width: hazard.width,
     height: hazard.height,
     centered: false,
@@ -696,13 +742,35 @@ function drawEnvironmentalHazards() {
     context.save();
     context.shadowColor = "#ff6b67";
     context.shadowBlur = 14;
-    context.fillStyle = "rgba(255, 90, 90, 0.72)";
-    context.beginPath();
-    context.moveTo(bounds.x, bounds.y);
-    context.lineTo(bounds.x + bounds.width / 2, bounds.y + bounds.height);
-    context.lineTo(bounds.x + bounds.width, bounds.y);
-    context.closePath();
-    context.fill();
+    context.fillStyle =
+      hazardFeedback.collisionCooldown > 0.75
+        ? "rgba(255, 180, 180, 0.95)"
+        : "rgba(255, 90, 90, 0.72)";
+    context.translate(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+
+    if (hazard.pattern === "vertical") {
+      context.rotate(Math.PI / 4);
+      context.fillRect(
+        -bounds.width / 2,
+        -bounds.height / 2,
+        bounds.width,
+        bounds.height,
+      );
+    } else if (hazard.pattern === "orbit") {
+      context.beginPath();
+      context.arc(0, 0, bounds.width / 2, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "#ffd0aa";
+      context.lineWidth = 2;
+      context.stroke();
+    } else {
+      context.beginPath();
+      context.moveTo(-bounds.width / 2, -bounds.height / 2);
+      context.lineTo(bounds.width / 2, -bounds.height / 2);
+      context.lineTo(0, bounds.height / 2);
+      context.closePath();
+      context.fill();
+    }
     context.restore();
   });
 }
@@ -808,16 +876,31 @@ function updateEnvironmentalHazards(delta) {
     return;
   }
 
+  hazardFeedback.collisionCooldown = Math.max(
+    0,
+    hazardFeedback.collisionCooldown - delta,
+  );
+  hazardFeedback.slowdownRemaining = Math.max(
+    0,
+    hazardFeedback.slowdownRemaining - delta,
+  );
+  hazardFeedback.warningTimer = Math.max(0, hazardFeedback.warningTimer - delta);
+
   const hazard = environmentalHazards.find((item) => {
     const bounds = getHazardBounds(item);
     return rectanglesOverlap(player, bounds);
   });
 
-  if (hazard) {
-    oxygenSystem.level = Math.max(
-      0,
-      oxygenSystem.level - oxygenSystem.drainPerSecond * delta * 3,
+  if (hazard && hazardFeedback.collisionCooldown <= 0) {
+    oxygenSystem.level = Math.max(0, oxygenSystem.level - 12);
+    pressureSystem.level = Math.max(
+      pressureSystem.minimum,
+      pressureSystem.level - 0.9,
     );
+    hazardFeedback.collisionCooldown = 1.2;
+    hazardFeedback.slowdownRemaining = 2.25;
+    hazardFeedback.warningTimer = 2;
+    gameStatus.textContent = `${hazard.label} collision • Oxygen -12%, pressure dropped, movement slowed`;
   }
 }
 
@@ -871,6 +954,11 @@ function updateStatus() {
     }
     if (activeRepair) {
       gameStatus.textContent = `Repairing ${activeRepair.type} • ${Math.floor(activeRepair.progress)}%`;
+      return;
+    }
+    if (hazardFeedback.warningTimer > 0) {
+      gameStatus.textContent =
+        `Hazard collision • Oxygen/pressure penalty active • ${hazardFeedback.slowdownRemaining.toFixed(1)}s slowdown`;
       return;
     }
     if (oxygenSystem.level <= 35 || getPressureStatus() !== "NOMINAL") {
@@ -971,12 +1059,14 @@ function updatePlayer(delta) {
   const halfHeight = player.height / 2;
   const previousX = player.x;
   const previousY = player.y;
-  const attemptedX = player.x + horizontal * player.speed * delta;
-  const attemptedY = player.y + vertical * player.speed * delta;
+
+  const hazardSpeedMultiplier =
+    currentLevel === "level2" && hazardFeedback.slowdownRemaining > 0 ? 0.55 : 1;
+  const movementDelta = delta * hazardSpeedMultiplier;
 
   player.x = Math.max(
     playerBounds.left + halfWidth,
-    Math.min(playerBounds.right - halfWidth, attemptedX),
+    Math.min(playerBounds.right - halfWidth, player.x + horizontal * player.speed * movementDelta),
   );
   if (collidesWith(player, activeObstacles()) || collidesWith(player, activeRepairStations())) {
     player.x = previousX;
@@ -984,7 +1074,7 @@ function updatePlayer(delta) {
 
   player.y = Math.max(
     playerBounds.top + halfHeight,
-    Math.min(playerBounds.bottom - halfHeight, attemptedY),
+    Math.min(playerBounds.bottom - halfHeight, player.y + vertical * player.speed * movementDelta),
   );
   if (collidesWith(player, activeObstacles()) || collidesWith(player, activeRepairStations())) {
     player.y = previousY;
@@ -1057,6 +1147,9 @@ function startLevelTwo() {
   currentLevel = "level2";
   player.x = 480;
   player.y = 454;
+  hazardFeedback.collisionCooldown = 0;
+  hazardFeedback.slowdownRemaining = 0;
+  hazardFeedback.warningTimer = 0;
   oxygenSystem.level = 92;
   oxygenSystem.drainPerSecond = 1.5;
   pressureSystem.level = 24.8;
