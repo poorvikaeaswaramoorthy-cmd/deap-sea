@@ -5,57 +5,243 @@ const context = canvas.getContext("2d");
 const startButton = document.getElementById("startButton");
 const gameStatus = document.getElementById("gameStatus");
 
-let animationFrameId;
+const WIDTH = 960;
+const HEIGHT = 540;
 let running = false;
+let elapsed = 0;
+let lastTime = performance.now();
 
 function resizeCanvasForDisplay() {
   const ratio = window.devicePixelRatio || 1;
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
+  canvas.width = WIDTH * ratio;
+  canvas.height = HEIGHT * ratio;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  drawEnvironment();
 }
 
-function drawEnvironment() {
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
+function roundedRect(x, y, width, height, radius) {
+  context.beginPath();
+  context.roundRect(x, y, width, height, radius);
+}
 
-  const gradient = context.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, "#052e43");
-  gradient.addColorStop(0.55, "#031827");
-  gradient.addColorStop(1, "#010b16");
+function drawPanel(x, y, width, height, title) {
+  context.fillStyle = "rgba(2, 17, 27, 0.92)";
+  context.strokeStyle = "#2a7891";
+  context.lineWidth = 2;
+  roundedRect(x, y, width, height, 10);
+  context.fill();
+  context.stroke();
+
+  context.fillStyle = "#65d7eb";
+  context.font = "bold 13px system-ui";
+  context.textAlign = "left";
+  context.fillText(title, x + 14, y + 22);
+}
+
+function drawOcean() {
+  const gradient = context.createLinearGradient(0, 0, 0, HEIGHT);
+  gradient.addColorStop(0, "#08718a");
+  gradient.addColorStop(0.45, "#06445f");
+  gradient.addColorStop(1, "#021623");
   context.fillStyle = gradient;
-  context.fillRect(0, 0, width, height);
+  context.fillRect(0, 0, WIDTH, HEIGHT);
 
-  context.fillStyle = "rgba(255, 255, 255, 0.12)";
-  for (let index = 0; index < 28; index += 1) {
-    const x = (index * 83) % width;
-    const y = (index * 47) % height;
+  context.fillStyle = "rgba(116, 239, 255, 0.12)";
+  context.beginPath();
+  context.arc(720, 95, 210, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "rgba(135, 240, 255, 0.35)";
+  for (let index = 0; index < 24; index += 1) {
+    const x = (index * 97 + elapsed * 5) % WIDTH;
+    const y = (index * 53 + elapsed * 2) % 320;
     context.beginPath();
-    context.arc(x, y, index % 3 === 0 ? 2 : 1, 0, Math.PI * 2);
+    context.arc(x, y, index % 4 === 0 ? 2.5 : 1.2, 0, Math.PI * 2);
     context.fill();
   }
 
-  context.fillStyle = "#0a2631";
+  context.fillStyle = "#092a32";
   context.beginPath();
-  context.moveTo(0, height);
-  context.lineTo(0, height * 0.82);
-  context.lineTo(width * 0.18, height * 0.74);
-  context.lineTo(width * 0.34, height * 0.86);
-  context.lineTo(width * 0.58, height * 0.78);
-  context.lineTo(width * 0.76, height * 0.89);
-  context.lineTo(width, height * 0.81);
-  context.lineTo(width, height);
+  context.moveTo(0, 405);
+  context.quadraticCurveTo(170, 350, 330, 410);
+  context.quadraticCurveTo(530, 465, 720, 385);
+  context.quadraticCurveTo(850, 340, 960, 390);
+  context.lineTo(960, 540);
+  context.lineTo(0, 540);
   context.closePath();
   context.fill();
+
+  context.strokeStyle = "rgba(90, 220, 180, 0.25)";
+  context.lineWidth = 3;
+  context.beginPath();
+  context.moveTo(40, 460);
+  context.quadraticCurveTo(90, 405, 145, 455);
+  context.moveTo(820, 430);
+  context.quadraticCurveTo(875, 375, 930, 435);
+  context.stroke();
+
+  drawFish(780, 190, 1.2);
+  drawFish(835, 245, 0.75);
+  drawFish(690, 290, 0.55);
 }
 
-function gameLoop() {
-  drawEnvironment();
-  animationFrameId = requestAnimationFrame(gameLoop);
+function drawFish(x, y, scale) {
+  context.save();
+  context.translate(x, y);
+  context.scale(scale, scale);
+  context.fillStyle = "rgba(4, 31, 43, 0.72)";
+  context.beginPath();
+  context.ellipse(0, 0, 30, 12, 0, 0, Math.PI * 2);
+  context.fill();
+  context.beginPath();
+  context.moveTo(-25, 0);
+  context.lineTo(-48, -15);
+  context.lineTo(-45, 15);
+  context.closePath();
+  context.fill();
+  context.restore();
+}
+
+function drawViewport() {
+  context.fillStyle = "#04131c";
+  context.strokeStyle = "#3f8295";
+  context.lineWidth = 8;
+  roundedRect(235, 28, 490, 338, 26);
+  context.fill();
+  context.stroke();
+
+  context.save();
+  roundedRect(252, 45, 456, 304, 18);
+  context.clip();
+  drawOcean();
+  context.restore();
+
+  context.strokeStyle = "#76aabd";
+  context.lineWidth = 5;
+  context.beginPath();
+  context.moveTo(480, 48);
+  context.lineTo(480, 347);
+  context.moveTo(253, 196);
+  context.lineTo(707, 196);
+  context.stroke();
+}
+
+function drawSubmarineInterior() {
+  const gradient = context.createLinearGradient(0, 0, 0, HEIGHT);
+  gradient.addColorStop(0, "#142f3a");
+  gradient.addColorStop(1, "#081923");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  context.fillStyle = "#1d4551";
+  context.fillRect(0, 0, WIDTH, 18);
+  context.fillRect(0, HEIGHT - 18, WIDTH, 18);
+
+  context.strokeStyle = "#3d6874";
+  context.lineWidth = 3;
+  for (let x = 20; x < WIDTH; x += 78) {
+    context.beginPath();
+    context.moveTo(x, 18);
+    context.lineTo(x - 30, 48);
+    context.stroke();
+  }
+
+  drawViewport();
+
+  context.fillStyle = "#102934";
+  context.fillRect(50, 388, 860, 128);
+  context.strokeStyle = "#3d6874";
+  context.lineWidth = 3;
+  context.strokeRect(50, 388, 860, 128);
+
+  drawOxygenPanel();
+  drawPressurePanel();
+  drawSeatAndControls();
+}
+
+function drawOxygenPanel() {
+  drawPanel(72, 402, 250, 96, "OXYGEN SYSTEM");
+  context.fillStyle = "#07151d";
+  roundedRect(88, 442, 170, 18, 9);
+  context.fill();
+
+  const oxygen = 78;
+  context.fillStyle = oxygen > 35 ? "#43d8a3" : "#ff6b67";
+  roundedRect(88, 442, 170 * oxygen / 100, 18, 9);
+  context.fill();
+  context.fillStyle = "#dffaff";
+  context.font = "bold 17px monospace";
+  context.fillText(`${oxygen}%`, 272, 457);
+}
+
+function drawPressurePanel() {
+  drawPanel(638, 402, 250, 96, "PRESSURE CONTROL");
+
+  context.fillStyle = "#07151d";
+  context.strokeStyle = "#66d8ea";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.arc(700, 459, 25, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+
+  context.save();
+  context.translate(700, 459);
+  context.rotate(-0.55);
+  context.fillStyle = "#f3be63";
+  context.fillRect(-2, -18, 4, 23);
+  context.restore();
+
+  context.fillStyle = "#dffaff";
+  context.font = "bold 17px monospace";
+  context.fillText("24.8 ATM", 744, 456);
+  context.font = "12px monospace";
+  context.fillStyle = "#66d8ea";
+  context.fillText("NOMINAL", 744, 475);
+}
+
+function drawSeatAndControls() {
+  context.fillStyle = "#07151d";
+  context.strokeStyle = "#315d68";
+  context.lineWidth = 3;
+  roundedRect(357, 410, 246, 82, 12);
+  context.fill();
+  context.stroke();
+
+  context.fillStyle = "#173c49";
+  roundedRect(382, 427, 196, 22, 8);
+  context.fill();
+
+  context.fillStyle = "#f3be63";
+  context.beginPath();
+  context.arc(405, 457, 10, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#43d8a3";
+  context.beginPath();
+  context.arc(445, 457, 10, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#ef6f67";
+  context.beginPath();
+  context.arc(485, 457, 10, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "#70d9ec";
+  context.font = "bold 12px system-ui";
+  context.textAlign = "center";
+  context.fillText("DEPTH  1,420 m", 544, 462);
+  context.textAlign = "left";
+}
+
+function drawScene() {
+  context.clearRect(0, 0, WIDTH, HEIGHT);
+  drawSubmarineInterior();
+}
+
+function gameLoop(time) {
+  const delta = Math.min((time - lastTime) / 1000, 0.05);
+  lastTime = time;
+  elapsed += delta;
+  drawScene();
+  requestAnimationFrame(gameLoop);
 }
 
 function startGame() {
@@ -65,11 +251,12 @@ function startGame() {
 
   running = true;
   startButton.hidden = true;
-  gameStatus.textContent = "Dive in progress";
-  gameLoop();
+  gameStatus.textContent = "Dive in progress • Systems nominal";
+  requestAnimationFrame(gameLoop);
 }
 
 startButton.addEventListener("click", startGame);
 window.addEventListener("resize", resizeCanvasForDisplay);
 
 resizeCanvasForDisplay();
+drawScene();
