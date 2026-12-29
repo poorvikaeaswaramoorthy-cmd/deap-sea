@@ -59,6 +59,7 @@ const levelOne = {
   name: "Level 1: Restore Life Support",
   oxygenComplete: false,
   pressureComplete: false,
+  complete: false,
 };
 const oxygenSystem = {
   level: 78,
@@ -302,6 +303,34 @@ function drawObjectiveGuide() {
   );
 }
 
+function drawLevelComplete() {
+  if (!levelOne.complete) {
+    return;
+  }
+
+  context.fillStyle = "rgba(1, 10, 18, 0.76)";
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  context.fillStyle = "#07151d";
+  context.strokeStyle = "#43d8a3";
+  context.lineWidth = 3;
+  roundedRect(285, 170, 390, 150, 16);
+  context.fill();
+  context.stroke();
+
+  context.textAlign = "center";
+  context.fillStyle = "#43d8a3";
+  context.font = "bold 28px system-ui";
+  context.fillText("LEVEL 1 COMPLETE", WIDTH / 2, 225);
+
+  context.fillStyle = "#dffaff";
+  context.font = "16px system-ui";
+  context.fillText("Oxygen and pressure restored", WIDTH / 2, 258);
+  context.font = "13px system-ui";
+  context.fillText("Life support systems are stable", WIDTH / 2, 284);
+  context.textAlign = "left";
+}
+
 function drawOxygenPanel() {
   drawPanel(72, 402, 250, 96, "OXYGEN SYSTEM");
   context.fillStyle = "#07151d";
@@ -472,6 +501,12 @@ function updateRepair(delta) {
       levelOne.pressureComplete = true;
       gameStatus.textContent = "Pressure system repaired";
     }
+
+    if (levelOne.oxygenComplete && levelOne.pressureComplete) {
+      levelOne.complete = true;
+      activeRepair = null;
+      gameStatus.textContent = "Level 1 complete • Life support restored";
+    }
   }
 }
 
@@ -510,7 +545,7 @@ function updatePressure(delta) {
 function updateStatus() {
   const nearbyStation = getNearbyStation();
 
-  if (levelOne.oxygenComplete && levelOne.pressureComplete) {
+  if (levelOne.complete) {
     gameStatus.textContent = "Level 1 complete • Life support restored";
     return;
   }
@@ -521,7 +556,9 @@ function updateStatus() {
   }
 
   if (oxygenSystem.messageTimer > 0) {
-    gameStatus.textContent = "Oxygen supply restored";
+    gameStatus.textContent = levelOne.oxygenComplete
+      ? "Step 2 • Move right to the pressure station"
+      : "Oxygen supply restored";
     return;
   }
 
@@ -637,6 +674,7 @@ function drawScene() {
   drawSubmarineInterior();
   drawRepairStations();
   drawPlayer();
+  drawLevelComplete();
 }
 
 function gameLoop(time) {
@@ -658,7 +696,8 @@ function startGame() {
 
   running = true;
   startButton.hidden = true;
-  gameStatus.textContent = "Dive in progress • Systems nominal";
+  gameStatus.textContent =
+    "Step 1 • Move to the oxygen station and hold E";
   requestAnimationFrame(gameLoop);
 }
 
