@@ -354,21 +354,33 @@ function drawObjectiveGuide() {
 
   if (currentLevel === "level2") {
     context.font = "12px system-ui";
-    context.fillStyle = levelTwo.oxygenComplete ? "#43d8a3" : "#f3be63";
+    context.fillStyle =
+      oxygenSystem.level > 35
+        ? levelTwo.oxygenComplete
+          ? "#43d8a3"
+          : "#77efff"
+        : "#ff6b67";
     context.fillText(
-      `${levelTwo.oxygenComplete ? "DONE" : "STEP 1"} Oxygen`,
+      `OXYGEN ${Math.ceil(oxygenSystem.level)}% ${
+        oxygenSystem.level <= 35 ? "• LOW" : ""
+      }`,
       44,
       106,
     );
-    context.fillStyle = levelTwo.pressureComplete ? "#43d8a3" : "#f3be63";
+    context.fillStyle =
+      getPressureStatus() === "CRITICAL"
+        ? "#ff6b67"
+        : levelTwo.pressureComplete
+          ? "#43d8a3"
+          : "#77efff";
     context.fillText(
-      `${levelTwo.pressureComplete ? "DONE" : "STEP 2"} Pressure`,
+      `PRESSURE ${pressureSystem.level.toFixed(1)} ATM • ${getPressureStatus()}`,
       44,
       128,
     );
     context.fillStyle = levelTwo.hullComplete ? "#43d8a3" : "#f3be63";
     context.fillText(
-      `${levelTwo.hullComplete ? "DONE" : "STEP 3"} Hull`,
+      `${levelTwo.hullComplete ? "DONE" : "OPTION"} Hull integrity`,
       44,
       150,
     );
@@ -409,11 +421,6 @@ function drawTutorialCard() {
   }
 
   if (currentLevel === "level2") {
-    const nextObjective = levelTwo.oxygenComplete
-      ? levelTwo.pressureComplete
-        ? "Hull integrity"
-        : "Pressure regulator"
-      : "Oxygen recycler";
     context.fillStyle = "rgba(2, 17, 27, 0.92)";
     context.strokeStyle = "#77efff";
     context.lineWidth = 2;
@@ -423,13 +430,13 @@ function drawTutorialCard() {
     context.fillStyle = "#77efff";
     context.font = "bold 13px system-ui";
     context.textAlign = "left";
-    context.fillText("LEVEL 2 • HAZARD ROUTE", 632, 82);
+    context.fillText("LEVEL 2 • DUAL SURVIVAL", 632, 82);
     context.fillStyle = "#dffaff";
     context.font = "12px system-ui";
-    context.fillText(`Repair the ${nextObjective} at a highlighted station.`, 632, 106);
+    context.fillText("Maintain oxygen and pressure at the same time.", 632, 106);
     context.fillStyle = "#87dbe9";
     context.font = "11px system-ui";
-    context.fillText("Avoid moving red vents — they drain oxygen.", 632, 128);
+    context.fillText("Both stations are active; repair either one independently.", 632, 128);
     return;
   }
 
@@ -530,6 +537,18 @@ function drawOxygenPanel() {
   context.fillStyle = "#dffaff";
   context.font = "bold 17px monospace";
   context.fillText(`${Math.ceil(oxygenSystem.level)}%`, 272, 457);
+  context.font = "bold 11px monospace";
+  context.fillStyle =
+    oxygenSystem.level > 35
+      ? "#43d8a3"
+      : oxygenSystem.level > 15
+        ? "#f3be63"
+        : "#ff6b67";
+  context.fillText(
+    oxygenSystem.level > 35 ? "NOMINAL" : oxygenSystem.level > 15 ? "LOW" : "CRITICAL",
+    88,
+    480,
+  );
 }
 
 function drawPressurePanel() {
@@ -602,21 +621,14 @@ function drawRepairStations() {
     const locked =
       currentLevel === "level1"
         ? station.pressureRepair && !levelOne.oxygenComplete
-        : station.pressureRepair && !levelTwo.oxygenComplete;
+        : false;
     const highlighted =
       currentLevel === "level1"
         ? (station.oxygenRepair && levelOne.tutorialStep === 0) ||
           (station.pressureRepair &&
             levelOne.oxygenComplete &&
             levelOne.tutorialStep === 1)
-        : station.damaged &&
-          ((station.oxygenRepair && !levelTwo.oxygenComplete) ||
-            (station.pressureRepair &&
-              levelTwo.oxygenComplete &&
-              !levelTwo.pressureComplete) ||
-            (station.hullRepair &&
-              levelTwo.pressureComplete &&
-              !levelTwo.hullComplete));
+        : station.damaged;
     context.strokeStyle = locked
       ? "#6d7f86"
       : station.damaged
@@ -735,16 +747,6 @@ function updateRepair(delta) {
     return;
   }
 
-  if (
-    currentLevel === "level2" &&
-    ((nearbyStation.pressureRepair && !levelTwo.oxygenComplete) ||
-      (nearbyStation.hullRepair && !levelTwo.pressureComplete))
-  ) {
-    gameStatus.textContent = "Complete the previous repair objective first";
-    activeRepair = null;
-    return;
-  }
-
   activeRepair = nearbyStation;
   nearbyStation.progress = Math.min(
     100,
@@ -850,6 +852,13 @@ function updatePressure(delta) {
       pressureSystem.level + fluctuation * delta,
     ),
   );
+
+  if (currentLevel === "level2" && !levelTwo.pressureComplete) {
+    pressureSystem.level = Math.max(
+      pressureSystem.minimum,
+      pressureSystem.level - 0.018 * delta,
+    );
+  }
 }
 
 function updateStatus() {
@@ -864,11 +873,23 @@ function updateStatus() {
       gameStatus.textContent = `Repairing ${activeRepair.type} • ${Math.floor(activeRepair.progress)}%`;
       return;
     }
+    if (oxygenSystem.level <= 35 || getPressureStatus() !== "NOMINAL") {
+      const oxygenStatus =
+        oxygenSystem.level <= 15
+          ? "Oxygen CRITICAL"
+          : oxygenSystem.level <= 35
+            ? "Oxygen LOW"
+            : "Oxygen nominal";
+      const pressureStatus = `Pressure ${getPressureStatus().toLowerCase()}`;
+      gameStatus.textContent = `${oxygenStatus} • ${pressureStatus} • Repair either system independently`;
+      return;
+    }
     if (nearbyStation) {
       gameStatus.textContent = `${nearbyStation.type} damaged • Hold E to repair`;
       return;
     }
-    gameStatus.textContent = "Level 2 • Repair oxygen, pressure, and hull";
+    gameStatus.textContent =
+      `Level 2 • Oxygen ${Math.ceil(oxygenSystem.level)}% • Pressure ${pressureSystem.level.toFixed(1)} ATM`;
     return;
   }
 
@@ -1039,6 +1060,8 @@ function startLevelTwo() {
   oxygenSystem.level = 92;
   oxygenSystem.drainPerSecond = 1.5;
   pressureSystem.level = 24.8;
+  pressureSystem.minimum = 22;
+  pressureSystem.maximum = 28;
   levelTwo.oxygenComplete = false;
   levelTwo.pressureComplete = false;
   levelTwo.hullComplete = false;
@@ -1048,7 +1071,7 @@ function startLevelTwo() {
     station.progress = 0;
   });
   gameStatus.textContent =
-    "Level 2 • Repair oxygen, pressure, and hull";
+    "Level 2 • Maintain oxygen and pressure independently";
 }
 
 function startGame() {
