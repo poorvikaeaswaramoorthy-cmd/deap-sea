@@ -10,6 +10,20 @@ const HEIGHT = 540;
 let running = false;
 let elapsed = 0;
 let lastTime = performance.now();
+const keys = new Set();
+const player = {
+  x: 480,
+  y: 454,
+  width: 34,
+  height: 54,
+  speed: 145,
+};
+const playerBounds = {
+  left: 70,
+  right: 890,
+  top: 400,
+  bottom: 508,
+};
 
 function resizeCanvasForDisplay() {
   const ratio = window.devicePixelRatio || 1;
@@ -231,15 +245,82 @@ function drawSeatAndControls() {
   context.textAlign = "left";
 }
 
+function updatePlayer(delta) {
+  let horizontal = 0;
+  let vertical = 0;
+
+  if (keys.has("ArrowLeft") || keys.has("KeyA")) horizontal -= 1;
+  if (keys.has("ArrowRight") || keys.has("KeyD")) horizontal += 1;
+  if (keys.has("ArrowUp") || keys.has("KeyW")) vertical -= 1;
+  if (keys.has("ArrowDown") || keys.has("KeyS")) vertical += 1;
+
+  if (horizontal !== 0 && vertical !== 0) {
+    horizontal *= Math.SQRT1_2;
+    vertical *= Math.SQRT1_2;
+  }
+
+  player.x += horizontal * player.speed * delta;
+  player.y += vertical * player.speed * delta;
+
+  const halfWidth = player.width / 2;
+  const halfHeight = player.height / 2;
+  player.x = Math.max(
+    playerBounds.left + halfWidth,
+    Math.min(playerBounds.right - halfWidth, player.x),
+  );
+  player.y = Math.max(
+    playerBounds.top + halfHeight,
+    Math.min(playerBounds.bottom - halfHeight, player.y),
+  );
+}
+
+function drawPlayer() {
+  context.save();
+  context.translate(player.x, player.y);
+
+  context.strokeStyle = "#07151d";
+  context.fillStyle = "#e9a35c";
+  context.lineWidth = 4;
+  context.beginPath();
+  context.arc(0, -16, 11, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+
+  context.fillStyle = "#4a9bb1";
+  roundedRect(-13, -5, 26, 31, 8);
+  context.fill();
+  context.stroke();
+
+  context.strokeStyle = "#e9a35c";
+  context.beginPath();
+  context.moveTo(-9, 24);
+  context.lineTo(-13, 39);
+  context.moveTo(9, 24);
+  context.lineTo(13, 39);
+  context.moveTo(-13, 3);
+  context.lineTo(-22, 17);
+  context.moveTo(13, 3);
+  context.lineTo(22, 17);
+  context.stroke();
+
+  context.fillStyle = "#76dff2";
+  context.beginPath();
+  context.arc(0, -16, 6, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
+}
+
 function drawScene() {
   context.clearRect(0, 0, WIDTH, HEIGHT);
   drawSubmarineInterior();
+  drawPlayer();
 }
 
 function gameLoop(time) {
   const delta = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
   elapsed += delta;
+  updatePlayer(delta);
   drawScene();
   requestAnimationFrame(gameLoop);
 }
@@ -257,6 +338,16 @@ function startGame() {
 
 startButton.addEventListener("click", startGame);
 window.addEventListener("resize", resizeCanvasForDisplay);
+window.addEventListener("keydown", (event) => {
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.code)) {
+    event.preventDefault();
+  }
+  keys.add(event.code);
+});
+window.addEventListener("keyup", (event) => {
+  keys.delete(event.code);
+});
+window.addEventListener("blur", () => keys.clear());
 
 resizeCanvasForDisplay();
 drawScene();
