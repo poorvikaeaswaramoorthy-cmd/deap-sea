@@ -17,6 +17,8 @@ let running = false;
 let elapsed = 0;
 let lastTime = performance.now();
 let currentLevel = "level1";
+let levelUnlocked = false;
+let finalVictory = false;
 let score = 0;
 let remainingTime = 300;
 const keys = new Set();
@@ -558,7 +560,11 @@ function drawLevelComplete() {
   context.fillStyle = "#43d8a3";
   context.font = "bold 28px system-ui";
   context.fillText(
-    currentLevel === "level1" ? "LEVEL 1 COMPLETE" : "LEVEL 2 COMPLETE",
+    currentLevel === "level1"
+      ? "LEVEL 1 COMPLETE"
+      : finalVictory
+        ? "FINAL VICTORY"
+        : "LEVEL 2 COMPLETE",
     WIDTH / 2,
     225,
   );
@@ -568,7 +574,7 @@ function drawLevelComplete() {
   context.fillText(
     currentLevel === "level1"
       ? "Oxygen and pressure restored"
-      : "All submarine systems restored",
+      : "All survival systems and repair objectives secured",
     WIDTH / 2,
     258,
   );
@@ -576,7 +582,7 @@ function drawLevelComplete() {
   context.fillText(
     currentLevel === "level1"
       ? "Press Enter to begin Level 2"
-      : "Submarine survival mission complete",
+      : "Mission complete • The submarine is secure",
     WIDTH / 2,
     284,
   );
@@ -907,7 +913,9 @@ function updateRepair(delta) {
 
     if (currentLevel === "level1" && levelOne.oxygenComplete && levelOne.pressureComplete) {
       levelOne.complete = true;
+      levelUnlocked = true;
       activeRepair = null;
+      score += 1000;
       gameStatus.textContent = "Level 1 complete • Life support restored";
     }
 
@@ -918,8 +926,10 @@ function updateRepair(delta) {
       levelTwo.hullComplete
     ) {
       levelTwo.complete = true;
+      finalVictory = true;
       activeRepair = null;
-      gameStatus.textContent = "Level 2 complete • Submarine secured";
+      score += 2500;
+      gameStatus.textContent = "Final victory • All mission objectives completed";
     }
   }
 }
@@ -1024,6 +1034,11 @@ function updateStatus() {
   const nearbyStation = getNearbyStation();
 
   if (currentLevel === "level2") {
+    if (levelTwo.complete && finalVictory) {
+      gameStatus.textContent =
+        "Final victory • Level 2 complete • Mission objectives secured";
+      return;
+    }
     if (levelTwo.survivalFailed) {
       gameStatus.textContent =
         "Mission failed • Oxygen or pressure was neglected";
@@ -1248,7 +1263,12 @@ function gameLoop(time) {
     remainingTime = Math.max(0, remainingTime - delta);
   }
 
-  if (remainingTime <= 0 && currentLevel === "level2" && !levelTwo.complete) {
+  if (
+    remainingTime <= 0 &&
+    currentLevel === "level2" &&
+    !levelTwo.complete &&
+    !levelTwo.survivalFailed
+  ) {
     if (!levelTwo.survivalFailed) {
       levelTwo.survivalFailed = true;
       levelTwo.failureReason = "Time expired";
@@ -1271,6 +1291,10 @@ function gameLoop(time) {
 }
 
 function startLevelTwo() {
+  if (!levelUnlocked) {
+    return;
+  }
+
   currentLevel = "level2";
   remainingTime = 300;
   score += 1000;
@@ -1292,6 +1316,7 @@ function startLevelTwo() {
   levelTwo.survivalFailed = false;
   levelTwo.criticalTimer = 0;
   levelTwo.failureReason = "";
+  finalVictory = false;
   levelTwoRepairStations.forEach((station) => {
     station.damaged = true;
     station.progress = 0;
@@ -1309,6 +1334,8 @@ function startGame() {
   startButton.hidden = true;
   remainingTime = 300;
   score = 0;
+  levelUnlocked = false;
+  finalVictory = false;
   levelOne.tutorialStep = 0;
   levelTwo.survivalFailed = false;
   levelTwo.failureReason = "";
@@ -1332,7 +1359,8 @@ window.addEventListener("keydown", (event) => {
   if (
     event.code === "Enter" &&
     currentLevel === "level1" &&
-    levelOne.complete
+    levelOne.complete &&
+    levelUnlocked
   ) {
     startLevelTwo();
   }
