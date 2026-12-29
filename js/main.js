@@ -45,6 +45,7 @@ const repairStations = [
     width: 22,
     height: 58,
     type: "pressure repair station",
+    pressureRepair: true,
   },
 ];
 const oxygenSystem = {
@@ -53,6 +54,16 @@ const oxygenSystem = {
   refillAmount: 28,
   refillCooldown: 1.5,
   cooldownRemaining: 0,
+  messageTimer: 0,
+};
+const pressureSystem = {
+  level: 24.8,
+  target: 24.8,
+  minimum: 22,
+  maximum: 28,
+  stabilizeAmount: 24.8,
+  cooldownRemaining: 0,
+  cooldown: 2.5,
   messageTimer: 0,
 };
 
@@ -253,9 +264,10 @@ function drawOxygenPanel() {
 
 function drawPressurePanel() {
   drawPanel(638, 402, 250, 96, "PRESSURE CONTROL");
+  const status = getPressureStatus();
 
   context.fillStyle = "#07151d";
-  context.strokeStyle = "#66d8ea";
+  context.strokeStyle = status === "CRITICAL" ? "#ff6b67" : "#66d8ea";
   context.lineWidth = 2;
   context.beginPath();
   context.arc(700, 459, 25, 0, Math.PI * 2);
@@ -264,17 +276,22 @@ function drawPressurePanel() {
 
   context.save();
   context.translate(700, 459);
-  context.rotate(-0.55);
-  context.fillStyle = "#f3be63";
+  const needleAngle =
+    -1.25 +
+    ((pressureSystem.level - pressureSystem.minimum) /
+      (pressureSystem.maximum - pressureSystem.minimum)) *
+      2.5;
+  context.rotate(needleAngle);
+  context.fillStyle = status === "CRITICAL" ? "#ff6b67" : "#f3be63";
   context.fillRect(-2, -18, 4, 23);
   context.restore();
 
   context.fillStyle = "#dffaff";
   context.font = "bold 17px monospace";
-  context.fillText("24.8 ATM", 744, 456);
+  context.fillText(`${pressureSystem.level.toFixed(1)} ATM`, 744, 456);
   context.font = "12px monospace";
-  context.fillStyle = "#66d8ea";
-  context.fillText("NOMINAL", 744, 475);
+  context.fillStyle = status === "CRITICAL" ? "#ff6b67" : "#66d8ea";
+  context.fillText(status, 744, 475);
 }
 
 function drawSeatAndControls() {
@@ -349,29 +366,109 @@ function updateOxygen(delta) {
   oxygenSystem.level = Math.max(0, oxygenSystem.level - oxygenSystem.drainPerSecond * delta);
 }
 
+function getPressureStatus() {
+  const difference = Math.abs(
+    pressureSystem.level - pressureSystem.target,
+  );
+
+  if (difference > 1.5) return "CRITICAL";
+  if (difference > 0.6) return "UNSTABLE";
+  return "NOMINAL";
+}
+
+function updatePressure(delta) {
+  pressureSystem.cooldownRemaining = Math.max(
+    0,
+    pressureSystem.cooldownRemaining - delta,
+  );
+  pressureSystem.messageTimer = Math.max(
+    0,
+    pressureSystem.messageTimer - delta,
+  );
+
+  const fluctuation =
+    Math.sin(elapsed * 0.72) * 0.055 +
+    Math.sin(elapsed * 1.83) * 0.025;
+  pressureSystem.level = Math.max(
+    pressureSystem.minimum,
+    Math.min(
+      pressureSystem.maximum,
+      pressureSystem.level + fluctuation * delta,
+    ),
+  );
+}
+
 function interactWithRepairStation() {
   const station = getNearbyStation();
-  if (!station || !station.oxygenRepair) {
+  if (!station) {
     return;
   }
 
-  if (oxygenSystem.cooldownRemaining > 0) {
-    gameStatus.textContent = "Oxygen system refilling...";
+  if (station.oxygenRepair) {
+    if (oxygenSystem.cooldownRemaining > 0) {
+      gameStatus.textContent = "Oxygen system refilling...";
+      return;
+    }
+
+    if (oxygenSystem.level >= 100) {
+      gameStatus.textContent = "Oxygen is already full";
+      return;
+    }
+
+    oxygenSystem.level = Math.min(
+      100,
+      oxygenSystem.level + oxygenSystem.refillAmount,
+    );
+    oxygenSystem.cooldownRemaining = oxygenSystem.refillCooldown;
+    oxygenSystem.messageTimer = 2;
+    gameStatus.textContent = "Oxygen supply restored";
     return;
   }
 
-  if (oxygenSystem.level >= 100) {
-    gameStatus.textContent = "Oxygen is already full";
+  if (station.pressureRepair) {
+    if (pressureSystem.cooldownRemaining > 0) {
+      gameStatus.textContent = "Pressure stabiliser cooling down...";
+      return;
+    }
+
+    pressureSystem.level = pressureSystem.stabilizeAmount;
+    pressureSystem.cooldownRemaining = pressureSystem.cooldown;
+    pressureSystem.messageTimer = 2;
+    gameStatus.textContent = "Pressure stabilised";
+  }
+}
+
+function updateStatus() {
+  const nearbyStation = getNearbyStation();
+
+  if (oxygenSystem.messageTimer > 0) {
+    gameStatus.textContent = "Oxygen supply restored";
     return;
   }
 
-  oxygenSystem.level = Math.min(
-    100,
-    oxygenSystem.level + oxygenSystem.refillAmount,
-  );
-  oxygenSystem.cooldownRemaining = oxygenSystem.refillCooldown;
-  oxygenSystem.messageTimer = 2;
-  gameStatus.textContent = "Oxygen supply restored";
+  if (pressureSystem.messageTimer > 0) {
+    gameStatus.textContent = "Pressure stabilised";
+    return;
+  }
+
+  if (nearbyStation) {
+    const prompt = nearbyStation.oxygenRepair
+      ? " • Press E to refill oxygen"
+      : " • Press E to stabilise pressure";
+    gameStatus.textContent = `${nearbyStation.type} nearby${prompt}`;
+    return;
+  }
+
+  const pressureStatus = getPressureStatus();
+  if (oxygenSystem.level <= 0) {
+    gameStatus.textContent = "Oxygen depleted";
+  } else if (pressureStatus === "CRITICAL") {
+    gameStatus.textContent = "Pressure critical • Find repair station";
+  } else if (pressureStatus === "UNSTABLE") {
+    gameStatus.textContent = "Pressure unstable";
+  } else {
+    gameStatus.textContent = "Dive in progress • Systems nominal";
+  }
 }
 
 function updatePlayer(delta) {
@@ -411,17 +508,7 @@ function updatePlayer(delta) {
     player.y = previousY;
   }
 
-  const nearbyStation = getNearbyStation();
-  if (oxygenSystem.messageTimer > 0) {
-    gameStatus.textContent = "Oxygen supply restored";
-  } else if (nearbyStation) {
-    const prompt = nearbyStation.oxygenRepair ? " • Press E to refill oxygen" : "";
-    gameStatus.textContent = `${nearbyStation.type} nearby${prompt}`;
-  } else if (oxygenSystem.level > 0) {
-    gameStatus.textContent = "Dive in progress • Systems nominal";
-  } else {
-    gameStatus.textContent = "Oxygen depleted";
-  }
+  updateStatus();
 }
 
 function drawPlayer() {
@@ -472,6 +559,7 @@ function gameLoop(time) {
   lastTime = time;
   elapsed += delta;
   updateOxygen(delta);
+  updatePressure(delta);
   updatePlayer(delta);
   drawScene();
   requestAnimationFrame(gameLoop);
