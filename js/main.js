@@ -17,6 +17,7 @@ const player = {
   width: 34,
   height: 54,
   speed: 145,
+  centered: true,
 };
 const playerBounds = {
   left: 70,
@@ -24,6 +25,49 @@ const playerBounds = {
   top: 400,
   bottom: 508,
 };
+const obstacles = [
+  { x: 72, y: 402, width: 250, height: 96, type: "oxygen console" },
+  { x: 638, y: 402, width: 250, height: 96, type: "pressure console" },
+  { x: 357, y: 490, width: 246, height: 18, type: "control cable" },
+];
+const repairStations = [
+  { x: 330, y: 438, width: 22, height: 58, type: "repair station A" },
+  { x: 608, y: 438, width: 22, height: 58, type: "repair station B" },
+];
+
+function getSpriteBounds(sprite) {
+  if (!sprite.centered) {
+    return {
+      left: sprite.x,
+      right: sprite.x + sprite.width,
+      top: sprite.y,
+      bottom: sprite.y + sprite.height,
+    };
+  }
+
+  return {
+    left: sprite.x - sprite.width / 2,
+    right: sprite.x + sprite.width / 2,
+    top: sprite.y - sprite.height / 2,
+    bottom: sprite.y + sprite.height / 2,
+  };
+}
+
+function rectanglesOverlap(first, second) {
+  const a = getSpriteBounds(first);
+  const b = getSpriteBounds(second);
+
+  return (
+    a.left < b.right &&
+    a.right > b.left &&
+    a.top < b.bottom &&
+    a.bottom > b.top
+  );
+}
+
+function collidesWith(sprite, colliders) {
+  return colliders.some((collider) => rectanglesOverlap(sprite, collider));
+}
 
 function resizeCanvasForDisplay() {
   const ratio = window.devicePixelRatio || 1;
@@ -245,6 +289,24 @@ function drawSeatAndControls() {
   context.textAlign = "left";
 }
 
+function drawRepairStations() {
+  repairStations.forEach((station, index) => {
+    context.fillStyle = "#142f3a";
+    context.strokeStyle = "#43d8a3";
+    context.lineWidth = 2;
+    roundedRect(station.x, station.y, station.width, station.height, 5);
+    context.fill();
+    context.stroke();
+
+    context.fillStyle = "#43d8a3";
+    context.font = "bold 10px monospace";
+    context.textAlign = "center";
+    context.fillText("R", station.x + station.width / 2, station.y + 24);
+    context.fillText(String(index + 1), station.x + station.width / 2, station.y + 42);
+  });
+  context.textAlign = "left";
+}
+
 function updatePlayer(delta) {
   let horizontal = 0;
   let vertical = 0;
@@ -259,19 +321,42 @@ function updatePlayer(delta) {
     vertical *= Math.SQRT1_2;
   }
 
-  player.x += horizontal * player.speed * delta;
-  player.y += vertical * player.speed * delta;
-
   const halfWidth = player.width / 2;
   const halfHeight = player.height / 2;
+  const previousX = player.x;
+  const previousY = player.y;
+  const attemptedX = player.x + horizontal * player.speed * delta;
+  const attemptedY = player.y + vertical * player.speed * delta;
+
   player.x = Math.max(
     playerBounds.left + halfWidth,
-    Math.min(playerBounds.right - halfWidth, player.x),
+    Math.min(playerBounds.right - halfWidth, attemptedX),
   );
+  if (collidesWith(player, obstacles) || collidesWith(player, repairStations)) {
+    player.x = previousX;
+  }
+
   player.y = Math.max(
     playerBounds.top + halfHeight,
-    Math.min(playerBounds.bottom - halfHeight, player.y),
+    Math.min(playerBounds.bottom - halfHeight, attemptedY),
   );
+  if (collidesWith(player, obstacles) || collidesWith(player, repairStations)) {
+    player.y = previousY;
+  }
+
+  const nearbyStation = repairStations.find((station) => {
+    const expandedStation = {
+      x: station.x + station.width / 2,
+      y: station.y + station.height / 2,
+      width: station.width + 36,
+      height: station.height + 36,
+      centered: true,
+    };
+    return rectanglesOverlap(player, expandedStation);
+  });
+  gameStatus.textContent = nearbyStation
+    ? `Repair station ${nearbyStation.type.slice(-1)} nearby`
+    : "Dive in progress • Systems nominal";
 }
 
 function drawPlayer() {
@@ -313,6 +398,7 @@ function drawPlayer() {
 function drawScene() {
   context.clearRect(0, 0, WIDTH, HEIGHT);
   drawSubmarineInterior();
+  drawRepairStations();
   drawPlayer();
 }
 
